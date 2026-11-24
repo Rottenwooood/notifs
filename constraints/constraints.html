@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>约束清单 · notifs v0.2.0 代码冗余清理</title>
+<title>约束清单 · notifs 生产收口：VPS 升级 0.2.1、端口统一、入站迁移</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;line-height:1.65;color:#1a1a1a}
 h1{font-size:1.6rem;border-bottom:2px solid #333;padding-bottom:.4rem}
@@ -13,20 +13,20 @@ code{background:#f4f4f4;padding:.1rem .3rem}
 ul{margin:.4rem 0}
 </style>
 <h1>约束清单</h1>
-<p>项目：notifs v0.2.0 代码冗余清理　阶段：code-cleanup</p>
+<p>项目：notifs 生产收口：VPS 升级 0.2.1、端口统一、入站迁移　阶段：S11</p>
 <h2>约束</h2>
-<table><thead><tr><th>编号</th><th>约束</th></tr></thead><tbody><tr><td>C1</td><td>范围是删除零引用导出与重复实现：adapters 的 adapterKinds、飞书两个 adapter 各自复制的截断助手。不保留 registerAdapter，因为它已被 tests/delivery-retry.test.ts 使用；不改投递、渲染与重试语义。</td></tr><tr><td>C2</td><td>产物为 packages/adapters/src/{index,render,feishu,feishu-app}.ts 的修改，以及本阶段约束清单与其生成稿。</td></tr><tr><td>C3</td><td>验收标准是 pnpm typecheck、pnpm test、pnpm build 通过，隔离数据目录与端口下 CLI 能 init/start 并通过 /health，适配器注册表八种 kind 仍可解析。</td></tr><tr><td>C4</td><td>允许 pnpm、node、curl、git 本地提交、timeout，以及 ~/.config/opencode/scripts 下的脚本；测试使用隔离目录与端口。</td></tr><tr><td>C5</td><td>不 push、不 reset --hard、不改写历史、不删除用户正在编辑的 README.md、不使用 pkill -f 或 killall、不改全局 OpenCode 配置。</td></tr><tr><td>C6</td><td>预算 40 分钟；不新增依赖；改动不超过 6 个文件。</td></tr></tbody></table>
+<table><thead><tr><th>编号</th><th>约束</th></tr></thead><tbody><tr><td>C1</td><td>范围是四件事：停用本机 misaka-feishu-inbound；把 VPS 上 notifs 从 0.2.0 升到 0.2.1；把 VPS 端口统一到 7710；在 VPS 部署 feishu-inbound 常驻单元。不做富文本出站、不做 opencode user_prompt 选项、不在 VPS 上安装 opencode、不配置 agent 端点与订阅。</td></tr><tr><td>C2</td><td>产物为 constraints/{constraints.yaml,CONSTRAINTS.md,constraints.html}、stages/S11.md，以及 VPS 上的 /etc/systemd/system/notifs-feishu-inbound.service、/root/.config/notifs-0.2/feishu-inbound.env、/root/.config/notifs-0.2/env 与 init.json 的端口修订。</td></tr><tr><td>C3</td><td>验收标准是 VPS 上 npm ls -g 显示 notifs@0.2.1；不带 --server 的 CLI 能查询身份与端点；feishu-inbound 单元 active 且日志出现 long connection started；从 agent 身份发一条消息后对应 delivery 不再停在 received 且无 fetch failed。</td></tr><tr><td>C4</td><td>允许 ssh 到 59.110.31.166、npm install、systemctl、journalctl、curl、node、sed 改上述四个文件、git status/add/commit、timeout。</td></tr><tr><td>C5</td><td>不 push、不 reset --hard、不改写历史、不回显任何凭据、不删除 hub.db、不改飞书应用后台配置、不在 VPS 安装 opencode、不使用 pkill -f 或 killall、不删除本机 misaka-centre 目录。</td></tr><tr><td>C6</td><td>预算 60 分钟，网络操作单次 timeout 不超过 300 秒；不产生模型调用费用。</td></tr></tbody></table>
 <h2>范围</h2>
-<h3>做</h3><ul><li>删除零引用导出 adapterKinds</li><li>把飞书截断助手收敛到 render.ts</li></ul>
-<h3>不做</h3><ul><li>投递、渲染与重试语义变更</li><li>新增适配器或扩展点</li><li>用户 README 改动的提交</li></ul>
+<h3>做</h3><ul><li>停用本机 misaka-feishu-inbound</li><li>VPS notifs 升级到 0.2.1 并备份数据库</li><li>端口从 7802 统一到 7710（env、init.json 与监听一致）</li><li>VPS 部署 feishu-inbound 长连接单元</li></ul>
+<h3>不做</h3><ul><li>富文本出站（卡片）设计实现</li><li>opencode 入站 user_prompt 选项</li><li>opencode 安装、会话创建、agent 端点与订阅</li></ul>
 <h2>产物</h2>
-<table><thead><tr><th>编号</th><th>路径</th><th>形态</th></tr></thead><tbody><tr><td>A1</td><td><code>packages/adapters/src/index.ts</code></td><td>删除零引用导出</td></tr><tr><td>A2</td><td><code>packages/adapters/src/{render,feishu,feishu-app}.ts</code></td><td>共享截断助手</td></tr></tbody></table>
+<table><thead><tr><th>编号</th><th>路径</th><th>形态</th></tr></thead><tbody><tr><td>A1</td><td><code>/etc/systemd/system/notifs-feishu-inbound.service</code></td><td>新增</td></tr><tr><td>A2</td><td><code>/root/.config/notifs-0.2/{env,init.json,feishu-inbound.env}</code></td><td>端口统一与入站环境</td></tr><tr><td>A3</td><td><code>stages/S11.md</code></td><td>阶段记录</td></tr></tbody></table>
 <h2>验收</h2>
-<p>入口：<code>bash /tmp/opencode/notifs-cleanup-accept.sh</code></p>
-<table><thead><tr><th>检查项</th><th>来源</th><th>判定</th></tr></thead><tbody><tr><td>K1</td><td>C1</td><td>adapterKinds 不存在；registerAdapter 保留并被测试使用</td></tr><tr><td>K2</td><td>C2</td><td>四个源文件存在且无本地截断副本</td></tr><tr><td>K3</td><td>C3</td><td>typecheck/test/build 通过，健康检查返回 ok</td></tr><tr><td>K4</td><td>C4</td><td>仅在隔离目录与端口操作</td></tr><tr><td>K5</td><td>C5</td><td>工作区只含本次改动与用户 README 改动，未 push</td></tr><tr><td>K6</td><td>C6</td><td>记录改动文件数与耗时</td></tr></tbody></table>
+<p>入口：<code>ssh root@59.110.31.166 'notifs message send ... --type reply' 后检查 delivery 状态</code></p>
+<table><thead><tr><th>检查项</th><th>来源</th><th>判定</th></tr></thead><tbody><tr><td>K1</td><td>C1</td><td>只动四件事，未安装 opencode，未配 agent 端点</td></tr><tr><td>K2</td><td>C2</td><td>三份约束稿与阶段文档存在，VPS 两个单元文件就位</td></tr><tr><td>K3</td><td>C3</td><td>版本、CLI、长连接、投递四类输出齐全</td></tr><tr><td>K4</td><td>C4</td><td>命令清单与实际执行一致</td></tr><tr><td>K5</td><td>C5</td><td>工作区无凭据，hub.db 仍在，历史未改写</td></tr><tr><td>K6</td><td>C6</td><td>记录耗时</td></tr></tbody></table>
 <h2>命令</h2>
-<h3>允许</h3><ul><li>pnpm install / pnpm run</li><li>node</li><li>curl</li><li>git status / git diff / git add / git commit</li><li>timeout</li></ul>
-<h3>禁止</h3><ul><li>git push、reset --hard、改写历史</li><li>回显凭据</li><li>pkill -f、killall</li><li>删除用户正在编辑的 README.md</li><li>操作生产服务</li></ul>
+<h3>允许</h3><ul><li>ssh root@59.110.31.166</li><li>npm install -g / npm ls -g</li><li>systemctl / journalctl / daemon-reload</li><li>curl / node / sed</li><li>git status / diff / add / commit</li><li>timeout</li></ul>
+<h3>禁止</h3><ul><li>git push、reset --hard、改写历史</li><li>回显凭据</li><li>删除 hub.db 或 user 数据</li><li>pkill -f、killall</li><li>在 VPS 安装 opencode</li></ul>
 <h2>预算</h2>
-<ul><li>时间：40 分钟</li><li>成本：无模型调用</li></ul>
+<ul><li>时间：60 分钟</li><li>成本：无模型调用</li></ul>
 </html>
