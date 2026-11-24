@@ -24,10 +24,12 @@
 | opencode | `{"url":"http://127.0.0.1:4096","session":"ses_...","headers_env":"OPENCODE_HEADERS","delivery":"steer"}` | 调用 OpenCode 2.x `/api/session/{session}/synthetic` 写入 synthetic 输入；一组合并为 `<agent-messages>` 非用户提示块，默认 steer 并继续运行 |
 | local | `{}` 或 `{"logOnly":true}` | Linux notify-send 或日志 |
 | feishu | `{"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/..."}` | 飞书群机器人 |
-| feishu-app | `{"receiveId":"oc_...","receiveIdType":"chat_id"}` | 飞书应用；服务环境提供 FEISHU_APP_ID / FEISHU_APP_SECRET |
+| feishu-app | `{"receiveId":"oc_...","receiveIdType":"chat_id","msgType":"card"}` | 飞书应用；`text`/`post`/`card` 三种形态，服务环境提供 FEISHU_APP_ID / FEISHU_APP_SECRET |
 | ntfy | `{"topic":"topic","server":"https://ntfy.sh"}` | ntfy |
 | bark | `{"key":"..."}` | Bark |
 | wecom | `{"webhookKey":"..."}` | 企业微信机器人 |
+
+`feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`card` 用 2.0 卡片：正文按消息分节，`markdown` 优先于 `body`，`url` 变成该节自己的按钮，`severity` 决定标题栏配色（info 蓝、warn 橙、critical 红）；没有显式 `title` 且只是 info 时不加标题栏。单张正文超过 `maxCardChars`（默认 6000）时按行边界分片并标注段号，不再静默截断；分片中途失败返回不可重试，避免重复发送已成功的卡片。注意 2.0 卡片在消息回读接口里会显示成"请升级客户端"的占位表示，这是表示层差异，客户端渲染正常。
 
 OpenCode session 由宿主预先创建并选择模型、权限和工作目录。`headers_env` 指向 **notifs 服务环境**中的 headers JSON（例如 Basic Authorization），不要提交凭据；也支持私有配置 `headers`。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列，等待宿主调度。adapter 用批次派生的稳定宿主消息 ID 重试，不创建新会话。消息以 synthetic 输入写入，正文是标记为不可信数据的 `<agent-messages>` 块，不是用户提示词。该适配器不代表其他 agent 宿主已经接通。
 

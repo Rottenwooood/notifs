@@ -119,3 +119,126 @@ describe('飞书应用机器人出口（feishu-app）', () => {
     expect(feishuAppAdapter.validateConfig({ receiveId: 'oc_1' }).ok).toBe(true);
   });
 });
+
+import { deliverFeishuApp } from '@notify-hub/adapters';
+import type { DeliveryContext, MessageBatch } from '@notify-hub/contracts';
+
+const deliveryCtx: DeliveryContext = {
+  endpoint: 'e1',
+  batchId: 'b1',
+  attempt: 1,
+  now: new Date('2026-11-24T00:00:00Z'),
+  resolveSecret: (name) => (SECRETS as Record<string, string>)[name],
+};
+
+function batchOf(messages: MessageBatch['messages']): MessageBatch {
+  return { id: 'b1', endpoint: 'e1', lease: 'l1', lease_until: 0, attempt: 1, messages };
+}
+
+function sentCards(): { msg_type: string; content: unknown }[] {
+  return calls
+    .filter((c) => c.url.includes('/im/v1/messages'))
+    .map((c) => {
+      const body = JSON.parse(c.init.body as string) as { msg_type: string; content: string };
+      return { msg_type: body.msg_type, content: JSON.parse(body.content) };
+    });
+}
+
+describe('飞书应用卡片出站（feishu-app card）', () => {
+  it('单条带标题与链接：interactive、按 severity 取色、url 变按钮', async () => {
+    stubFetch((url) =>
+      url.includes('tenant_access_token')
+        ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
+        : { status: 200, json: { code: 0, data: { message_id: 'om_1' } } },
+    );
+    const result = await deliverFeishuApp(
+      batchOf([{
+        id: 'm1', source: 'agent', type: 'reply',
+        content: { title: '构建失败', markdown: '**exit 1**\n```\nboom\n```', url: 'https://ci/1', severity: 'critical' },
+        received_at: '2026-11-24T00:00:00Z',
+      }]),
+      { receiveId: 'oc_1', msgType: 'card' },
+      deliveryCtx,
+    );
+    expect(result.ok).toBe(true);
+    const [card] = sentCards();
+    expect(card!.msg_type).toBe('interactive');
+    const c = card!.content as Record<string, any>;
+    expect(c.schema).toBe('2.0');
+    expect(c.header.title.content).toBe('构建失败');
+    expect(c.header.template).toBe('red');
+    const flat = JSON.stringify((c.body as any).elements);
+    expect(flat).toContain('**exit 1**');
+    expect(flat).toContain('https://ci/1');
+    expect(flat).toContain('打开链接');
+  });
+
+  it('无显式标题的普通回复：不加彩色标题栏', async () => {
+    stubFetch((url) =>
+      url.includes('tenant_access_token')
+        ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
+        : { status: 200, json: { code: 0, data: {} } },
+    );
+    await deliverFeishuApp(
+      batchOf([{ id: 'm1', source: 'agent', type: 'reply', content: '纯文本回复', received_at: '2026-11-24T00:00:00Z' }]),
+      { receiveId: 'oc_1', msgType: 'card' },
+      deliveryCtx,
+    );
+    const [card] = sentCards();
+    expect((card!.content as Record<string, any>).header).toBeUndefined();
+    expect(JSON.stringify(card!.content)).toContain('纯文本回复');
+  });
+
+  it('多条消息按分节渲染，保留各自的标题与链接', async () => {
+    stubFetch((url) =>
+      url.includes('tenant_access_token')
+        ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
+        : { status: 200, json: { code: 0, data: {} } },
+    );
+    await deliverFeishuApp(
+      batchOf([
+        { id: 'm1', source: 'agent', type: 'a', content: { title: '构建失败', body: 'boom', url: 'https://ci/1' }, received_at: '2026-11-24T00:00:00Z' },
+        { id: 'm2', source: 'agent', type: 'b', content: { title: '测试通过', body: '42 passed', url: 'https://ci/2' }, received_at: '2026-11-24T00:00:01Z' },
+      ]),
+      { receiveId: 'oc_1', msgType: 'card' },
+      deliveryCtx,
+    );
+    const [card] = sentCards();
+    const c = card!.content as Record<string, any>;
+    expect(c.header.title.content).toBe('2 条消息');
+    expect((c.body as any).elements.filter((e: any) => e.tag === 'hr')).toHaveLength(1);
+    const flat = JSON.stringify((c.body as any).elements);
+    expect(flat).toContain('构建失败');
+    expect(flat).toContain('测试通过');
+    expect(flat).toContain('https://ci/1');
+    expect(flat).toContain('https://ci/2');
+  });
+
+  it('超长正文分片而不是截断，每片不超上限且不出现省略号', async () => {
+    stubFetch((url) =>
+      url.includes('tenant_access_token')
+        ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
+        : { status: 200, json: { code: 0, data: {} } },
+    );
+    const line = 'x'.repeat(99);
+    const markdown = Array.from({ length: 130 }, (_, i) => `${String(i).padStart(3, '0')}${line}`).join('\n');
+    await deliverFeishuApp(
+      batchOf([{ id: 'm1', source: 'agent', type: 'reply', content: { markdown }, received_at: '2026-11-24T00:00:00Z' }]),
+      { receiveId: 'oc_1', msgType: 'card', maxCardChars: 2000 },
+      deliveryCtx,
+    );
+    const cards = sentCards();
+    expect(cards.length).toBeGreaterThan(1);
+    let total = 0;
+    for (const card of cards) {
+      const c = card.content as Record<string, any>;
+      const body = (c.body as any).elements
+        .filter((e: any) => e.tag === 'markdown' && typeof e.content === 'string')
+        .map((e: any) => e.content)
+        .join('\n');
+      total += body.replace(/第 \d+\/\d+ 段\n?/g, '').length;
+      expect(JSON.stringify(card.content).includes('…')).toBe(false);
+    }
+    expect(total).toBeGreaterThanOrEqual(markdown.length - cards.length);
+  });
+});

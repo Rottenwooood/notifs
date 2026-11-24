@@ -4,7 +4,7 @@ import { ntfyAdapter } from './ntfy.ts';
 import { barkAdapter } from './bark.ts';
 import { wecomAdapter } from './wecom.ts';
 import { feishuAdapter } from './feishu.ts';
-import { feishuAppAdapter } from './feishu-app.ts';
+import { feishuAppAdapter, feishuAppDelivery } from './feishu-app.ts';
 import { webhookAdapter } from './webhook.ts';
 import { opencodeAdapter } from './opencode.ts';
 import { renderBatch } from './render.ts';
@@ -14,7 +14,7 @@ export { ntfyAdapter, type NtfyConfig } from './ntfy.ts';
 export { barkAdapter, type BarkConfig } from './bark.ts';
 export { wecomAdapter, type WecomConfig } from './wecom.ts';
 export { feishuAdapter, feishuSign, buildFeishuBody, type FeishuConfig } from './feishu.ts';
-export { feishuAppAdapter, type FeishuAppConfig } from './feishu-app.ts';
+export { feishuAppAdapter, feishuAppDelivery, deliverFeishuApp, type FeishuAppConfig } from './feishu-app.ts';
 export { webhookAdapter, validateWebhook, deliverWebhook } from './webhook.ts';
 export { opencodeAdapter, validateOpenCode, deliverOpenCode, renderAgentMessages } from './opencode.ts';
 export { renderMessage, renderBatch } from './render.ts';
@@ -43,7 +43,7 @@ const REGISTRY = new Map<string, DeliveryAdapter>([
   [barkAdapter.kind, asBatchAdapter(barkAdapter)],
   [wecomAdapter.kind, asBatchAdapter(wecomAdapter)],
   [feishuAdapter.kind, asBatchAdapter(feishuAdapter)],
-  [feishuAppAdapter.kind, asBatchAdapter(feishuAppAdapter)],
+  [feishuAppDelivery.kind, feishuAppDelivery],
   [webhookAdapter.kind, webhookAdapter],
   [opencodeAdapter.kind, opencodeAdapter],
 ]);

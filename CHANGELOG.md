@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.2 — 2026-11-24
+
+### Added
+
+- `feishu-app` 新增 `msgType: "card"`：按消息分节、`lark_md` 渲染、`severity` 决定标题栏配色、`url` 生成按钮。
+- `maxCardChars` 控制单张卡片正文上限，超出按行边界分片并标注段号，替代静默截断。
+
+### Changed
+
+- `feishu-app` 改为批次适配器，卡片形态直接读取 `MessageBatch`，不再经过 `renderBatch` 压平后丢失 `markdown` 与 `url`。
+- 分片发送中途失败时返回不可重试，避免重试把已发出的卡片再发一遍。
+
 ## 0.2.1 — 2026-11-14
 
 ### Changed
