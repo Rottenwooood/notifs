@@ -21,7 +21,7 @@
 | kind | config | 中心执行 |
 | --- | --- | --- |
 | webhook | `{"url":"http://host/messages","headers":{}}` | POST 完整批次；2xx 接管 |
-| opencode | `{"url":"http://127.0.0.1:4096","session":"ses_...","headers_env":"OPENCODE_HEADERS","delivery":"steer"}` | 调用 OpenCode 2.x `/api/session/{session}/synthetic` 写入 synthetic 输入；一组合并为 `<agent-messages>` 非用户提示块，默认 steer 并继续运行 |
+| opencode | `{"url":"http://127.0.0.1:4096","session":"ses_...","headers_env":"OPENCODE_HEADERS","delivery":"steer","user_prompt":true}` | 调用 OpenCode 2.x；`user_prompt` 为 true 时走 `/prompt` 写成用户提示词，否则走 `/synthetic` 写成不可信数据块 |
 | local | `{}` 或 `{"logOnly":true}` | Linux notify-send 或日志 |
 | feishu | `{"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/..."}` | 飞书群机器人 |
 | feishu-app | `{"receiveId":"oc_...","receiveIdType":"chat_id","msgType":"card"}` | 飞书应用；`text`/`post`/`card` 三种形态，服务环境提供 FEISHU_APP_ID / FEISHU_APP_SECRET |
@@ -31,7 +31,7 @@
 
 `feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`card` 用 2.0 卡片：正文按消息分节，`markdown` 优先于 `body`，`url` 变成该节自己的按钮，`severity` 决定标题栏配色（info 蓝、warn 橙、critical 红）；没有显式 `title` 且只是 info 时不加标题栏。单张正文超过 `maxCardChars`（默认 6000）时按行边界分片并标注段号，不再静默截断；分片中途失败返回不可重试，避免重复发送已成功的卡片。注意 2.0 卡片在消息回读接口里会显示成"请升级客户端"的占位表示，这是表示层差异，客户端渲染正常。
 
-OpenCode session 由宿主预先创建并选择模型、权限和工作目录。`headers_env` 指向 **notifs 服务环境**中的 headers JSON（例如 Basic Authorization），不要提交凭据；也支持私有配置 `headers`。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列，等待宿主调度。adapter 用批次派生的稳定宿主消息 ID 重试，不创建新会话。消息以 synthetic 输入写入，正文是标记为不可信数据的 `<agent-messages>` 块，不是用户提示词。该适配器不代表其他 agent 宿主已经接通。
+OpenCode session 由宿主预先创建并选择模型、权限和工作目录。`headers_env` 指向 **notifs 服务环境**中的 headers JSON（例如 Basic Authorization），不要提交凭据；也支持私有配置 `headers`。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列，等待宿主调度。adapter 用批次派生的稳定宿主消息 ID 重试，不创建新会话。`user_prompt: true` 时正文是用户提示词，入口渠道必须自带身份校验（例如飞书入站的 open_id 白名单）；不配置时仍是 `<agent-messages>` 不可信数据块。该适配器不代表其他 agent 宿主已经接通。
 
 webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}`，Idempotency-Key 为批次 ID；接收程序持久保存、去重后返回 2xx。外部 adapter 可在本机或接收方网络运行 webhook 桥接。云端中心必须能访问回调地址；没有公网地址的本机接收方需要可达网络或桥接，当前未提供反向连接代理。
 
@@ -120,6 +120,7 @@ notifs-feishu-inbound
 - 收到用户消息后忽略机器人消息，按 `event_id` 幂等，发布 `human.message`。群聊默认只转发“引用了某条消息”或“@ 了机器人”的消息，避免群聊噪音；私聊直接发给机器人，始终转发。设 `FEISHU_ONLY_RELEVANT=false` 接收全部群聊消息。
 - 内容包含文本、open_id/user_id、chat_id、message_id；订阅把它路由给 agent 或程序。
 - 长连接断线由 SDK 自动重连。
+- `FEISHU_ALLOWED_OPEN_IDS` 逗号分隔的 open_id 白名单；非空时只接受这些账号的消息，其余直接丢弃。`FEISHU_ONLY_RELEVANT=false` 时群聊不再要求 @ 或引用。
 
 长连接模式下，同一个飞书应用同时只能有一个客户端收事件；如果旧架构的 `feishu-events` producer 仍在运行，必须先停用它，否则新旧客户端会随机抢事件。bridge 默认在 `${XDG_RUNTIME_DIR:-/tmp}/notifs-feishu-<app-id-hash>.lock` 取得单实例锁；第二个实例会直接失败，不会静默抢事件。可用 `FEISHU_LOCK_FILE` 指定锁路径。
 

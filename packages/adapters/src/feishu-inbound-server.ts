@@ -13,6 +13,7 @@ export interface FeishuInboundOptions {
   port?: number;
   path?: string;
   onlyRelevant?: boolean;
+  allowedOpenIds?: string[];
   log?: (line: string) => void;
 }
 
@@ -45,7 +46,7 @@ export async function startFeishuInbound(options: FeishuInboundOptions): Promise
     }
     try {
       const raw = await readBody(req);
-      const event = parseFeishuEvent(JSON.parse(raw || '{}'), options.verificationToken, { onlyRelevant: options.onlyRelevant ?? false });
+      const event = parseFeishuEvent(JSON.parse(raw || '{}'), options.verificationToken, { onlyRelevant: options.onlyRelevant ?? false, allowedOpenIds: options.allowedOpenIds });
       if (event.kind === 'challenge') { send(200, { challenge: event.challenge }); return; }
       if (event.kind === 'ignore') { send(200, { ok: true, ignored: true }); return; }
       const result = await options.client.send(event.message, { id: event.idempotencyKey });

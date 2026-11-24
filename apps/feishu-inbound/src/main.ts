@@ -12,6 +12,7 @@ const appId = process.env.FEISHU_APP_ID;
 const appSecret = process.env.FEISHU_APP_SECRET;
 const verificationToken = process.env.FEISHU_VERIFICATION_TOKEN;
 const onlyRelevant = process.env.FEISHU_ONLY_RELEVANT !== 'false';
+const allowedOpenIds = (process.env.FEISHU_ALLOWED_OPEN_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
 if (!token) throw new Error('缺少 NOTIFS_TOKEN（入站身份凭据）');
 
 const lockId = createHash('sha256').update(appId ?? verificationToken ?? 'feishu-http').digest('hex').slice(0, 16);
@@ -22,7 +23,7 @@ process.on('exit', releaseLock);
 const client = new MessageClient({ baseUrl, token });
 
 async function publish(data: unknown): Promise<void> {
-  const converted = feishuMessageFromEvent(data as Parameters<typeof feishuMessageFromEvent>[0], onlyRelevant);
+  const converted = feishuMessageFromEvent(data as Parameters<typeof feishuMessageFromEvent>[0], onlyRelevant, allowedOpenIds);
   if (!converted) return;
   const result = await client.send(converted.message, { id: converted.idempotencyKey });
   console.log(`feishu inbound -> notifs ${result.id} recipients=${result.recipients.join(',')}`);
@@ -65,6 +66,7 @@ if (appId && appSecret) {
     port: Number(process.env.FEISHU_INBOUND_PORT ?? 7720),
     path: process.env.FEISHU_INBOUND_PATH ?? '/feishu/events',
     onlyRelevant,
+    allowedOpenIds,
     log: line => console.log(line),
   });
   mode = 'http-callback';

@@ -80,8 +80,13 @@ export interface FeishuMessageEventData {
 }
 
 /** Long-connection callback data and HTTP event payload share this shape. */
-export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevant = false): { idempotencyKey: string; message: MessageInput } | null {
+export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevant = false, allowedOpenIds?: string[]): { idempotencyKey: string; message: MessageInput } | null {
   if (data.sender?.sender_type === 'app') return null;
+  // 白名单非空时只接受列出的账号；空数组或未配置表示不过滤。
+  if (allowedOpenIds && allowedOpenIds.length > 0) {
+    const openId = data.sender?.sender_id?.open_id;
+    if (!openId || !allowedOpenIds.includes(openId)) return null;
+  }
   const message = data.message;
   if (!message || typeof message.message_id !== 'string') return null;
   // 群聊只转发引用或 @ 机器人的消息；私聊本身就是对着机器人说话，不能按相关性过滤掉。
@@ -124,7 +129,7 @@ export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevan
  * Map a Feishu event subscription payload to one notifs message.
  * The bridge owns platform verification and identity; the core sees only type+content.
  */
-export function parseFeishuEvent(raw: unknown, verificationToken: string, options: { onlyRelevant?: boolean } = {}): FeishuInboundEvent {
+export function parseFeishuEvent(raw: unknown, verificationToken: string, options: { onlyRelevant?: boolean; allowedOpenIds?: string[] } = {}): FeishuInboundEvent {
   const body = raw as FeishuEnvelope;
   if (!body || typeof body !== 'object') throw new Error('请求体必须是 JSON 对象');
   if (body.type === 'url_verification' || (body.challenge !== undefined && body.header === undefined)) {
@@ -136,7 +141,7 @@ export function parseFeishuEvent(raw: unknown, verificationToken: string, option
   if (!header || body.schema !== '2.0') throw new Error('只接受飞书 v2 事件');
   if (!verificationToken || header.token !== verificationToken) throw new Error('飞书 verification token 不匹配');
   if (header.event_type !== 'im.message.receive_v1') return { kind: 'ignore' };
-  const converted = feishuMessageFromEvent({ event_id: header.event_id, ...body.event }, options.onlyRelevant ?? false);
+  const converted = feishuMessageFromEvent({ event_id: header.event_id, ...body.event }, options.onlyRelevant ?? false, options.allowedOpenIds);
   if (!converted) return { kind: 'ignore' };
   return { kind: 'message', ...converted };
 }

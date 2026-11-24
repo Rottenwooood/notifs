@@ -56,3 +56,22 @@ describe('OpenCode agent adapter', () => {
     expect((await deliverOpenCode(batch, { url: 'http://x', session: 'ses_a' })).ok).toBe(true);
   });
 });
+
+describe('OpenCode user_prompt 选项', () => {
+  it('走 /prompt，正文不套 agent-messages 外壳', async () => {
+    const calls = mockFetch();
+    const result = await deliverOpenCode(batch, { url: 'http://x', session: 'ses_a', user_prompt: true });
+    expect(result.ok).toBe(true);
+    expect(calls[0]!.url).toBe('http://x/api/session/ses_a/prompt');
+    const body = JSON.parse(calls[0]!.init.body as string);
+    expect(body.text).toBe('先读大纲\n\n完成');
+    expect(body.text.includes('<agent-messages>')).toBe(false);
+    expect(body.description).toBeUndefined();
+    expect(body.metadata.notifs.trust).toBe('user-prompt');
+  });
+
+  it('配置校验接受 user_prompt 布尔值', () => {
+    expect(validateOpenCode({ url: 'http://x', session: 'ses_a', user_prompt: true }).ok).toBe(true);
+    expect(validateOpenCode({ url: 'http://x', session: 'ses_a', user_prompt: 'yes' }).ok).toBe(false);
+  });
+});

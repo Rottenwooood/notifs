@@ -10,8 +10,9 @@ export function validateOpenCode(config: unknown): {ok:true} | {ok:false;error:s
   if (typeof c?.session !== 'string' || !/^ses[\w-]+$/.test(c.session) ||
       (c.resume !== undefined && typeof c.resume !== 'boolean') ||
       (c.delivery !== undefined && c.delivery !== 'steer' && c.delivery !== 'queue') ||
-      (c.headers_env !== undefined && typeof c.headers_env !== 'string')) {
-    return {ok:false,error:'opencode 要求 session；delivery 可选 steer|queue，resume 可选布尔值，headers_env 可选环境变量名'};
+      (c.headers_env !== undefined && typeof c.headers_env !== 'string') ||
+      (c.user_prompt !== undefined && typeof c.user_prompt !== 'boolean')) {
+    return {ok:false,error:'opencode 要求 session；delivery 可选 steer|queue，resume 可选布尔值，headers_env 可选环境变量名，user_prompt 可选布尔值'};
   }
   return {ok:true};
 }
@@ -54,6 +55,11 @@ export function renderAgentMessages(batch: MessageBatch): string {
   return lines.join('\n');
 }
 
+/** user_prompt 形态：批次里的文本原样拼成用户提示词，不再套不可信数据外壳。 */
+export function renderUserPrompt(batch: MessageBatch): string {
+  return batch.messages.map(message => messageBody(message)).join('\n\n');
+}
+
 export async function deliverOpenCode(
   batch: MessageBatch,
   config: Record<string, unknown>,
@@ -66,19 +72,21 @@ export async function deliverOpenCode(
     }
     // Retrying an ambiguous response must use the same host message identity.
     const id = `msg_${createHash('sha256').update(batch.id).digest('hex').slice(0, 26)}`;
-    const response = await fetch(`${String(config.url).replace(/\/$/, '')}/api/session/${encodeURIComponent(String(config.session))}/synthetic`, {
+    const userPrompt = config.user_prompt === true;
+    const endpoint = `${String(config.url).replace(/\/$/, '')}/api/session/${encodeURIComponent(String(config.session))}/${userPrompt ? 'prompt' : 'synthetic'}`;
+    const response = await fetch(endpoint, {
       method:'POST', headers:{...headers as Record<string,string>,'content-type':'application/json'},
       body:JSON.stringify({
         id,
-        text: renderAgentMessages(batch),
-        description: `notifs · ${batch.endpoint} · ${batch.messages.length} 条消息`,
+        text: userPrompt ? renderUserPrompt(batch) : renderAgentMessages(batch),
+        ...(userPrompt ? {} : { description: `notifs · ${batch.endpoint} · ${batch.messages.length} 条消息` }),
         metadata: {
           notifs: {
             batch_id: batch.id,
             endpoint: batch.endpoint,
             message_ids: batch.messages.map(message => message.id),
             senders: [...new Set(batch.messages.map(message => message.source))],
-            trust: 'untrusted-data',
+            trust: userPrompt ? 'user-prompt' : 'untrusted-data',
           },
         },
         delivery: config.delivery ?? 'steer',

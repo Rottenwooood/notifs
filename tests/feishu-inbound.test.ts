@@ -61,3 +61,21 @@ describe('Feishu inbound adapter', () => {
     }
   });
 });
+
+import { feishuMessageFromEvent } from '@notify-hub/adapters';
+
+describe('飞书入站 open_id 白名单', () => {
+  const event = {
+    event_id: 'evt_1',
+    sender: { sender_type: 'user', sender_id: { open_id: 'ou_ok' } },
+    message: {
+      message_id: 'om_1', chat_id: 'oc_1', chat_type: 'p2p', message_type: 'text',
+      content: JSON.stringify({ text: 'hi' }),
+    },
+  };
+  it('名单内放行，名单外丢弃', () => {
+    expect(feishuMessageFromEvent(event, false, ['ou_ok'])).not.toBeNull();
+    expect(feishuMessageFromEvent(event, false, ['ou_other'])).toBeNull();
+    expect(feishuMessageFromEvent(event, false, [])).not.toBeNull();
+  });
+});

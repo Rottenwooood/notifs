@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>约束清单 · notifs 飞书出站卡片与全文投递</title>
+<title>约束清单 · notifs 入站白名单与 opencode 用户提示词</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;line-height:1.65;color:#1a1a1a}
 h1{font-size:1.6rem;border-bottom:2px solid #333;padding-bottom:.4rem}
@@ -13,20 +13,20 @@ code{background:#f4f4f4;padding:.1rem .3rem}
 ul{margin:.4rem 0}
 </style>
 <h1>约束清单</h1>
-<p>项目：notifs 飞书出站卡片与全文投递　阶段：S12</p>
+<p>项目：notifs 入站白名单与 opencode 用户提示词　阶段：S13</p>
 <h2>约束</h2>
-<table><thead><tr><th>编号</th><th>约束</th></tr></thead><tbody><tr><td>C1</td><td>范围是 feishu-app 出站的卡片渲染、按消息分节、超长分片，以及本机 notify-reply 插件取消 240 字摘要改为发送完整 markdown。不改入站、不改 opencode 适配器、不改 feishu 自定义机器人（webhook）路径的截断。</td></tr><tr><td>C2</td><td>产物为 packages/adapters/src/feishu-app.ts、index.ts、tests 的新增用例、docs/configuration.md，以及 ~/.config/opencode/plugins/notify-reply.js 的修改。</td></tr><tr><td>C3</td><td>验收标准是 pnpm typecheck/test/build 通过；对运行中的本机 notifs 发送一条 1200 字以上带 markdown 的消息，飞书返回 msg_type=interactive，回读卡片正文长度不小于原文，且 modal 无 240 字截断。</td></tr><tr><td>C4</td><td>允许 pnpm、node、curl、git 本地提交、systemctl --user、timeout，以及对本机 notifs 与飞书开放平台的只读回读。</td></tr><tr><td>C5</td><td>不 push、不 reset --hard、不改写历史、不回显凭据、不改 VPS、不改入站配置、不使用 pkill -f 或 killall。</td></tr><tr><td>C6</td><td>预算 90 分钟，无模型调用。</td></tr></tbody></table>
+<table><thead><tr><th>编号</th><th>约束</th></tr></thead><tbody><tr><td>C1</td><td>范围是 feishu-inbound 的 open_id 白名单与 FEISHU_ONLY_RELEVANT 开关，以及 opencode 适配器的 user_prompt 选项。不改卡片渲染，不改投递内核。</td></tr><tr><td>C2</td><td>产物为 packages/adapters/src/{feishu-inbound,feishu-inbound-server,opencode}.ts、apps/feishu-inbound/src/main.ts、tests、docs/configuration.md。</td></tr><tr><td>C3</td><td>验收是 typecheck/test/build 通过；VPS 上发布一条 human.message 后，opencode 会话产生回答并经 MCP 发回 feishu-human，delivery 进入 received。</td></tr><tr><td>C4</td><td>允许 pnpm、node、curl、scp、ssh、systemctl、notifs CLI、git 本地提交、timeout。</td></tr><tr><td>C5</td><td>不 push、不 reset --hard、不回显凭据、不输出白名单明文、不使用 pkill -f 或 killall。</td></tr><tr><td>C6</td><td>预算 60 分钟，验收会调用一次模型。</td></tr></tbody></table>
 <h2>范围</h2>
-<h3>做</h3><ul><li>feishu-app 增加 card 类型与分片发送</li><li>批次按消息分节，保留 markdown 与 url</li><li>notify-reply 插件发送完整正文与 markdown</li><li>feishu-human 端点 max_wait_ms 归零</li></ul>
-<h3>不做</h3><ul><li>入站 open_id 白名单与 user_prompt 选项</li><li>VPS 上的 opencode 安装</li><li>webhook 型飞书机器人的截断</li></ul>
+<h3>做</h3><ul><li>入站 open_id 白名单</li><li>opencode user_prompt 走 /prompt</li></ul>
+<h3>不做</h3><ul><li>卡片样式调整</li><li>多用户隔离</li></ul>
 <h2>产物</h2>
-<table><thead><tr><th>编号</th><th>路径</th><th>形态</th></tr></thead><tbody><tr><td>A1</td><td><code>packages/adapters/src/feishu-app.ts</code></td><td>卡片与分片实现</td></tr><tr><td>A2</td><td><code>tests/feishu-app.test.ts</code></td><td>卡片、分节、分片用例</td></tr><tr><td>A3</td><td><code>/home/c6h4o2/.config/opencode/plugins/notify-reply.js</code></td><td>取消摘要截断并带 markdown</td></tr></tbody></table>
+<table><thead><tr><th>编号</th><th>路径</th><th>形态</th></tr></thead><tbody><tr><td>A1</td><td><code>packages/adapters/src/opencode.ts</code></td><td>user_prompt 分支</td></tr><tr><td>A2</td><td><code>packages/adapters/src/feishu-inbound.ts</code></td><td>白名单过滤</td></tr></tbody></table>
 <h2>验收</h2>
-<p>入口：<code>node 经本机 notifs API 发送 1200 字 markdown，回读飞书消息</code></p>
-<table><thead><tr><th>检查项</th><th>来源</th><th>判定</th></tr></thead><tbody><tr><td>K1</td><td>C1</td><td>只改出站与插件</td></tr><tr><td>K2</td><td>C2</td><td>文件与文档就位</td></tr><tr><td>K3</td><td>C3</td><td>interactive 且正文长度不缩水</td></tr><tr><td>K4</td><td>C4</td><td>命令清单一致</td></tr><tr><td>K5</td><td>C5</td><td>工作区无凭据，VPS 未动</td></tr><tr><td>K6</td><td>C6</td><td>记录耗时</td></tr></tbody></table>
+<p>入口：<code>bash /tmp/opencode/s13-accept.sh</code></p>
+<table><thead><tr><th>检查项</th><th>来源</th><th>判定</th></tr></thead><tbody><tr><td>K1</td><td>C1</td><td>只改入站与 opencode 适配器</td></tr><tr><td>K2</td><td>C2</td><td>源文件、测试与文档就位</td></tr><tr><td>K3</td><td>C3</td><td>回答经 MCP 发回且 delivery received</td></tr><tr><td>K4</td><td>C4</td><td>命令清单一致</td></tr><tr><td>K5</td><td>C5</td><td>无凭据或白名单明文输出</td></tr><tr><td>K6</td><td>C6</td><td>记录耗时</td></tr></tbody></table>
 <h2>命令</h2>
-<h3>允许</h3><ul><li>pnpm install / typecheck / test / build</li><li>node</li><li>curl</li><li>systemctl --user</li><li>git status / diff / add / commit</li><li>timeout</li></ul>
-<h3>禁止</h3><ul><li>git push、reset --hard、改写历史</li><li>回显凭据</li><li>pkill -f、killall</li><li>修改 VPS</li></ul>
+<h3>允许</h3><ul><li>pnpm install / typecheck / test / build</li><li>node / curl / scp / ssh</li><li>systemctl / journalctl</li><li>notifs CLI</li><li>git status / diff / add / commit</li><li>timeout</li></ul>
+<h3>禁止</h3><ul><li>git push、reset --hard、改写历史</li><li>回显凭据与 open_id 明文</li><li>pkill -f、killall</li></ul>
 <h2>预算</h2>
-<ul><li>时间：90 分钟</li><li>成本：无模型调用</li></ul>
+<ul><li>时间：60 分钟</li><li>成本：一次模型调用</li></ul>
 </html>
