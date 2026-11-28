@@ -22,6 +22,44 @@ function setup(limits = {}) {
 }
 
 describe('统一消息内核', () => {
+  it('状态和配置列表按身份可见，停用身份不能查看', () => {
+    const f = setup(); f.endpoint('alice'); f.endpoint('bob');
+    const all = [{ field: 'classification', op: 'exists', value: true }];
+    f.subscribe('own', 'alice', { all });
+    f.subscribe('outgoing', 'bob', { source: 'alice', all });
+    f.subscribe('other', 'bob', { source: '*', all });
+    f.publish({ classification: 'internal' });
+    const read = (operation: string) => f.kernel.execute(operation, f.alice.token);
+    expect(read('status')).toEqual({
+      endpoints: [{ name: 'alice', paused: false, kind: 'webhook' }],
+      queues: [{ endpoint: 'alice', state: 'pending', count: 1 }],
+    });
+    expect(read('endpoints.list')).toMatchObject([{ name: 'alice', delivery: { kind: 'webhook', config: {} } }]);
+    expect(read('subscriptions.list')).toMatchObject([{ name: 'outgoing', all: [] }, { name: 'own', all }]);
+    expect(f.admin('status')).toHaveProperty('config');
+    f.admin('identities.enable', { name: 'alice', enabled: false });
+    expect(() => read('status')).toThrow('停用');
+  });
+  it('只删除已排空目标，强制解除订阅并保留历史与所属身份', () => {
+    const f = setup(); f.endpoint('alice'); f.subscribe('route', 'alice');
+    const remove = (force = false) => f.admin('endpoints.remove', { endpoint: 'alice', force });
+    expect(() => remove()).toThrow('订阅');
+    const sent = f.publish();
+    expect(() => remove(true)).toThrow('未接管');
+    const batch = f.receive('alice', Date.now())!;
+    expect(() => remove(true)).toThrow('未接管');
+    f.admin('delivery.fail', { id: batch.id, lease: batch.lease });
+    expect(() => remove(true)).toThrow('未接管');
+    f.admin('endpoints.resume', { endpoint: 'alice' });
+    const retry = f.receive('alice', Date.now())!;
+    f.admin('delivery.ack', { id: retry.id, lease: retry.lease });
+    expect(remove(true)).toEqual({ removed: true });
+    expect(f.admin('endpoints.list')).toEqual([]);
+    expect(f.admin('subscriptions.list')).toEqual([]);
+    expect(f.admin('inspect', { id: sent.id })).toHaveProperty('deliveries', [{ endpoint: 'alice', state: 'received' }]);
+    expect(() => f.endpoint('alice', { owner: 'bob' })).toThrow('转交');
+    expect(f.endpoint('alice')).toHaveProperty('owner', 'alice');
+  });
   it('正文只有类型与内容；来源不允许自报，原始 JSON 不经通知渲染', () => {
     const f = setup(); f.endpoint('alice'); f.subscribe('all', 'alice');
     for (const message of [{ content: 'x' }, { type: 'x' }, { type: 'x', content: 'x', source: 'admin' }, { type: 'x', content: 'x', caused_by: 'anything' }]) {

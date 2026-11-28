@@ -10,7 +10,7 @@ export const MESSAGE_HELP = `notifs：统一订阅通信中心
   identity add <name> [--manager]          创建发送/接收身份；manager 可配置订阅
   identity list | rotate <name> | enable <name> | disable <name>
   endpoint put --config '<json>'          name、owner、delivery；必须指定适配器
-  endpoint list | resume <name>
+  endpoint list | resume <name> | rm <name> [--force]
   subscription put --config '<json>'      name、endpoint；可选 source、type、all
   subscription list | rm <name>
   message send '<文本>' --type <t> [--to a,b] [--id <重试ID>]
@@ -36,6 +36,7 @@ export async function runMessagingCLI(positional: string[], flags: Record<string
     else if (cmd === 'endpoint' && action === 'put') result = await client.call('endpoints.put', JSON.parse(required(flag('config'), '--config')));
     else if (cmd === 'endpoint' && action === 'list') result = await client.call('endpoints.list');
     else if (cmd === 'endpoint' && action === 'resume') result = await client.call('endpoints.resume', { endpoint: required(name, '接收目标') });
+    else if (cmd === 'endpoint' && action === 'rm') result = await client.call('endpoints.remove', { endpoint: required(name, '接收目标'), force: flags.force === true });
     else if (cmd === 'subscription' && action === 'put') result = await client.call('subscriptions.put', JSON.parse(required(flag('config'), '--config')));
     else if (cmd === 'subscription' && action === 'list') result = await client.call('subscriptions.list');
     else if (cmd === 'subscription' && action === 'rm') result = await client.call('subscriptions.remove', { name: required(name, '订阅名称') });

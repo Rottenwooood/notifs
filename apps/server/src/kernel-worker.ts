@@ -1,7 +1,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { MessagingError, type KernelCall } from '@notify-hub/contracts';
+import { MessagingError, type EndpointSpec, type KernelCall } from '@notify-hub/contracts';
 import type { MessageLimits } from '@notify-hub/store';
 import { MessagingKernel } from '../../../packages/core/src/kernel.ts';
+import type { EndpointChange } from './endpoint-wake.ts';
 
 const port = parentPort!;
 const { dbPath, adminToken, limits } = workerData as { dbPath: string; adminToken: string; limits?: Partial<MessageLimits> };
@@ -34,7 +35,13 @@ function wake(targets?: string[]): void {
 }
 port.on('message', (request: Request & { cancel?: number; close?: boolean }) => {
   if (request.cancel !== undefined) {
-    clearTimeout(waiting.get(request.cancel)?.timer); waiting.delete(request.cancel); return;
+    const waiter = waiting.get(request.cancel);
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiting.delete(request.cancel);
+      port.postMessage({ id: request.cancel, canceled: true });
+    }
+    return;
   }
   if (request.close) {
     for (const waiter of waiting.values()) clearTimeout(waiter.timer);
@@ -52,9 +59,16 @@ port.on('message', (request: Request & { cancel?: number; close?: boolean }) => 
       return;
     }
     const result = kernel.execute(request.operation, request.token, request.input);
+    let endpointChange: EndpointChange | undefined;
+    if (request.operation === 'endpoints.put') endpointChange = { kind: 'put', spec: result as EndpointSpec };
+    if (request.operation === 'endpoints.resume' || request.operation === 'endpoints.remove') {
+      endpointChange = { kind: request.operation === 'endpoints.resume' ? 'resume' : 'remove', endpoint: (request.input as { endpoint: string }).endpoint };
+    }
+    if (endpointChange) port.postMessage({ endpointChange });
     port.postMessage({ id: request.id, result });
     if (request.operation === 'publish') wake((result as { recipients: string[] }).recipients);
-    else if (request.operation === 'delivery.ack' || request.operation === 'delivery.renew' || request.operation.startsWith('endpoints.')) wake();
+    else if (endpointChange) wake([endpointChange.kind === 'put' ? endpointChange.spec.name : endpointChange.endpoint]);
+    else if (request.operation === 'delivery.ack' || request.operation === 'delivery.renew' || request.operation === 'identities.enable') wake();
   } catch (cause) { error(request.id, cause); }
 });
 port.postMessage({ ready: true });

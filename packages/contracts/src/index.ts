@@ -82,6 +82,7 @@ export const OperationSchemas = {
   'endpoints.put': EndpointSchema,
   'endpoints.list': empty,
   'endpoints.resume': z.object({ endpoint: name }).strict(),
+  'endpoints.remove': z.object({ endpoint: name, force: z.boolean().default(false) }).strict(),
   'subscriptions.put': SubscriptionSchema,
   'subscriptions.list': empty,
   'subscriptions.remove': z.object({ name }).strict(),

@@ -7,6 +7,8 @@ import { MessageStore, sha256, type MessageLimits, type Identity } from '@notify
 import { validateDelivery } from '@notify-hub/adapters';
 import { MessageRouter } from './router.ts';
 
+const SCOPED_READS = new Set(['status', 'endpoints.list', 'subscriptions.list']);
+
 /** Single owner of configuration and durable communication state. No network or channel code. */
 export class MessagingKernel {
   readonly storage: MessageStore;
@@ -25,14 +27,14 @@ export class MessagingKernel {
     this.endpointNames = new Set(this.storage.endpoints().map(e => e.name));
   }
   close(): void { this.storage.close(); }
-  private actor(token: string): { admin: boolean; source?: Identity } {
+  private actor(token: string): { admin: boolean; source: Identity } {
     const source = this.storage.identityByToken(token);
     if (!source) throw new MessagingError('unauthorized', '无效或缺失的身份凭据', 401);
     if (!source.enabled) throw new MessagingError('disabled', '身份已停用', 403);
     return { admin: source.manager, source };
   }
-  private ownEndpoint(actor: { admin: boolean; source?: Identity }, name: string): void {
-    if (this.storage.endpoint(name).owner_id !== actor.source?.id && !actor.admin) throw new MessagingError('forbidden', '不能领取其他身份的消息', 403);
+  private ownEndpoint(actor: { admin: boolean; source: Identity }, name: string): void {
+    if (!actor.admin && this.storage.endpoint(name).owner_id !== actor.source.id) throw new MessagingError('forbidden', '不能领取其他身份的消息', 403);
   }
   execute(operation: string, token: string, raw: unknown = {}, now = Date.now()): unknown {
     const schema = OperationSchemas[operation as keyof typeof OperationSchemas];
@@ -40,12 +42,12 @@ export class MessagingKernel {
     const parsed = schema.safeParse(raw);
     if (!parsed.success) throw new MessagingError('invalid_input', parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '));
     const actor = this.actor(token);
-    if (operation.includes('.') || operation === 'status') {
+    if (operation.includes('.') && !SCOPED_READS.has(operation)) {
       if (!actor.admin) throw new MessagingError('forbidden', '此操作需要订阅管理凭据', 403);
     }
     const input = parsed.data as Record<string, unknown>;
     switch (operation) {
-      case 'authenticate': return { identity: actor.source?.name ?? 'manager', manager: actor.admin };
+      case 'authenticate': return { identity: actor.source.name, manager: actor.admin };
       case 'identities.create': return this.storage.createIdentity(input.name as string, input.manager as boolean);
       case 'identities.list': return this.storage.identities();
       case 'identities.rotate': return this.storage.rotateIdentity(input.name as string);
@@ -56,8 +58,10 @@ export class MessagingKernel {
         if (!validation.ok) throw new MessagingError('invalid_delivery', validation.error);
         this.storage.putEndpoint(spec); this.reload(); return spec;
       }
-      case 'endpoints.list': return this.storage.endpoints();
+      case 'endpoints.list': return actor.admin ? this.storage.endpoints() : this.storage.endpoints(actor.source.id)
+        .map(spec => ({ ...spec, delivery: { kind: spec.delivery.kind, config: {} } }));
       case 'endpoints.resume': this.storage.resume(input.endpoint as string); return { resumed: true };
+      case 'endpoints.remove': this.storage.removeEndpoint(input.endpoint as string, input.force === true); this.reload(); return { removed: true };
       case 'subscriptions.put': {
         const spec = parsed.data as SubscriptionSpec;
         for (const p of spec.all) {
@@ -67,11 +71,15 @@ export class MessagingKernel {
         }
         this.storage.putSubscription(spec); this.reload(); return spec;
       }
-      case 'subscriptions.list': return this.storage.subscriptions();
+      case 'subscriptions.list': {
+        const specs = this.storage.subscriptions();
+        if (actor.admin) return specs;
+        const owned = new Set(this.storage.endpoints(actor.source.id).map(endpoint => endpoint.name));
+        return specs.flatMap(spec => owned.has(spec.endpoint) ? [spec] : spec.source === actor.source.name ? [{ ...spec, all: [] }] : []);
+      }
       case 'subscriptions.remove': this.storage.removeSubscription(input.name as string); this.reload(); return { removed: true };
       case 'maintenance.prune': return this.storage.prune(input.before as number, input.limit as number);
       case 'publish': {
-        if (!actor.source) throw new MessagingError('unauthorized', '缺少发送者身份', 401);
         const message = input.message as MessageInput;
         const options = input.options as PublishOptions;
         if (Buffer.byteLength(JSON.stringify(message)) > 260_000) throw new MessagingError('message_too_large', '单条消息不能超过 260000 字节', 413);
@@ -95,8 +103,8 @@ export class MessagingKernel {
         if (operation === 'delivery.release') return this.storage.release(id, lease, now);
         return this.storage.fail(id, lease, now);
       }
-      case 'inspect': return this.storage.inspect(input.id as string, actor.source?.id ?? '', actor.admin);
-      case 'status': return this.storage.status();
+      case 'inspect': return this.storage.inspect(input.id as string, actor.source.id, actor.admin);
+      case 'status': return this.storage.status(actor.admin ? undefined : actor.source.id);
     }
   }
 }

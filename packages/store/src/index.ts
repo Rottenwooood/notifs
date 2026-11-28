@@ -39,10 +39,14 @@ export class MessageStore {
     try {
       const tables = (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name: string}[]).map(t => t.name);
       if (tables.length && (!tables.includes('identities') || tables.includes('sources'))) throw new Error('旧数据库不属于统一通信内核；请设置新的 NOTIFS_DATA_DIR。原库未修改。');
-      if ((this.db.pragma('user_version', { simple: true }) as number) > 1) throw new Error('数据库版本高于当前程序');
+      const version = this.db.pragma('user_version', { simple: true }) as number;
+      if (version > 2) throw new Error('数据库版本高于当前程序');
       this.db.pragma('journal_mode = WAL'); this.db.pragma('foreign_keys = ON');
       this.db.pragma('busy_timeout = 5000'); this.db.pragma('synchronous = FULL');
-      if (!tables.length) this.db.transaction(() => { this.db.exec(HUB_SCHEMA); this.db.pragma('user_version = 1'); })();
+      if (version < 2) this.db.transaction(() => {
+        this.db.exec(tables.length ? 'ALTER TABLE endpoints ADD COLUMN removed INTEGER NOT NULL DEFAULT 0' : HUB_SCHEMA);
+        this.db.pragma('user_version = 2');
+      })();
     } catch (err) { this.db.close(); throw err; }
   }
 
@@ -94,12 +98,13 @@ export class MessageStore {
   private transaction<T>(fn: () => T): T { return this.db.transaction(fn).immediate(); }
   close(): void { this.db.close(); }
   endpoint(name: string): { owner_id: string; spec: EndpointSpec; next_send_at: number } {
-    const row = this.sql('SELECT * FROM endpoints WHERE name=?').get(name) as { owner_id: string; spec: string; next_send_at: number } | undefined;
+    const row = this.sql('SELECT owner_id,spec,next_send_at FROM endpoints WHERE name=? AND removed=0').get(name) as { owner_id: string; spec: string; next_send_at: number } | undefined;
     if (!row) throw new MessagingError('not_found', '接收目标不存在', 404);
     return { ...row, spec: JSON.parse(row.spec) as EndpointSpec };
   }
-  endpoints(): EndpointSpec[] {
-    return (this.sql('SELECT spec FROM endpoints ORDER BY name').all() as { spec: string }[]).map(r => JSON.parse(r.spec) as EndpointSpec);
+  endpoints(ownerId?: string): EndpointSpec[] {
+    return (this.sql('SELECT spec FROM endpoints WHERE removed=0 AND (? IS NULL OR owner_id=?) ORDER BY name')
+      .all(ownerId ?? null, ownerId ?? null) as { spec: string }[]).map(r => JSON.parse(r.spec) as EndpointSpec);
   }
   subscriptions(): SubscriptionSpec[] {
     return (this.sql('SELECT spec FROM subscriptions ORDER BY name').all() as { spec: string }[]).map(r => JSON.parse(r.spec) as SubscriptionSpec);
@@ -112,7 +117,23 @@ export class MessageStore {
       if (old && old.owner_id !== owner.id) throw new MessagingError('conflict', '已有接收目标不能转交给其他身份', 409);
       if (old && JSON.stringify((JSON.parse(old.spec) as EndpointSpec).delivery) !== JSON.stringify(spec.delivery) && this.sql("SELECT 1 FROM deliveries WHERE endpoint=? AND state!='received' LIMIT 1").get(spec.name)) throw new MessagingError('conflict', '尚有未接管消息，先排空或暂停处理后再更换投递方式', 409);
       this.sql(`INSERT INTO endpoints(name,owner_id,spec) VALUES(?,?,?)
-        ON CONFLICT(name) DO UPDATE SET spec=excluded.spec`).run(spec.name, owner.id, JSON.stringify(spec));
+        ON CONFLICT(name) DO UPDATE SET spec=excluded.spec, removed=0,
+          next_send_at=CASE WHEN endpoints.removed=1 THEN 0 ELSE endpoints.next_send_at END`).run(spec.name, owner.id, JSON.stringify(spec));
+      this.sql('UPDATE hub_state SET revision=revision+1 WHERE id=1').run();
+    });
+  }
+  removeEndpoint(name: string, force: boolean): void {
+    this.transaction(() => {
+      this.endpoint(name);
+      if (this.sql("SELECT 1 FROM deliveries WHERE endpoint=? AND state!='received' LIMIT 1").get(name)) {
+        throw new MessagingError('conflict', '目标还有未接管消息，排空后才能删除', 409);
+      }
+      if (!force && this.sql('SELECT 1 FROM subscriptions WHERE endpoint=? LIMIT 1').get(name)) {
+        throw new MessagingError('conflict', '请先解除目标的关联订阅', 409);
+      }
+      if (force) this.sql('DELETE FROM subscriptions WHERE endpoint=?').run(name);
+      // Keep the owner and foreign keys for historical message inspection, discard obsolete configuration.
+      this.sql("UPDATE endpoints SET removed=1,spec='{}' WHERE name=?").run(name);
       this.sql('UPDATE hub_state SET revision=revision+1 WHERE id=1').run();
     });
   }
@@ -285,10 +306,12 @@ export class MessageStore {
     if (!admin && !own && !deliveries.length) throw new MessagingError('not_found', '消息不存在', 404);
     return { id, source: row.source, type: row.type, content: JSON.parse(row.content), received_at: new Date(row.received_at).toISOString(), deliveries };
   }
-  status(): unknown {
-    const config = this.sql('SELECT * FROM hub_state WHERE id=1').get();
-    const queues = this.sql('SELECT endpoint,state,COUNT(*) AS count FROM deliveries GROUP BY endpoint,state').all();
-    return { config, queues };
+  status(ownerId?: string): unknown {
+    const endpoints = this.endpoints(ownerId).map(({ name, paused, delivery }) => ({ name, paused, kind: delivery.kind }));
+    const queues = this.sql(`SELECT d.endpoint,d.state,COUNT(*) AS count FROM deliveries d
+      JOIN endpoints e ON e.name=d.endpoint WHERE e.removed=0 AND (? IS NULL OR e.owner_id=?)
+      GROUP BY d.endpoint,d.state`).all(ownerId ?? null, ownerId ?? null);
+    return { ...(ownerId === undefined ? { config: this.sql('SELECT * FROM hub_state WHERE id=1').get() } : {}), endpoints, queues };
   }
 }
 interface MessageRow {

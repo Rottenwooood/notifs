@@ -9,7 +9,8 @@ CREATE TABLE endpoints (
   name TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES identities(id),
   spec TEXT NOT NULL,
-  next_send_at INTEGER NOT NULL DEFAULT 0
+  next_send_at INTEGER NOT NULL DEFAULT 0,
+  removed INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE subscriptions (
   name TEXT PRIMARY KEY,

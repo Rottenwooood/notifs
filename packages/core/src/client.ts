@@ -75,6 +75,9 @@ export class MessageClient {
       body = pub.message;
       if (pub.options.id) headers['idempotency-key'] = pub.options.id;
       if (pub.options.to) headers['x-notifs-to'] = pub.options.to.join(',');
+    } else if (operation === 'endpoints.remove') {
+      const { endpoint, ...options } = input as { endpoint: string; force?: boolean };
+      route = ['DELETE', `/api/endpoints/${encodeURIComponent(endpoint)}`]; body = options;
     } else if (operation === 'subscriptions.remove') {
       route = ['DELETE', `/api/subscriptions/${encodeURIComponent((input as { name: string }).name)}`]; body = undefined;
     } else if (operation === 'inspect') {
@@ -86,8 +89,10 @@ export class MessageClient {
       method: route[0], headers,
       body: route[0] === 'GET' || body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(40_000),
     });
-    const value = await response.json() as { error?: { code: string; message: string } };
-    if (!response.ok) throw new MessagingError(value.error?.code ?? 'http_error', value.error?.message ?? response.statusText, response.status);
+    const value = await response.json().catch(() => {
+      throw new MessagingError('invalid_http_response', `通信服务返回了非 JSON 响应（HTTP ${response.status}）`, response.ok ? 502 : response.status);
+    }) as { error?: { code: string; message: string } } | null;
+    if (!response.ok) throw new MessagingError(value?.error?.code ?? 'http_error', value?.error?.message ?? response.statusText, response.status);
     return value as T;
   }
   async send(message: MessageInput, options: PublishOptions = {}): Promise<PublishResult> {
@@ -95,7 +100,8 @@ export class MessageClient {
     try { return await this.call('publish', { message, options: stableOptions }); }
     catch (err) {
       // One retry of an ambiguous transport result, retaining the same publication ID.
-      if (err instanceof MessagingError && !['disconnected', 'timeout'].includes(err.code)) throw err;
+      if (err instanceof MessagingError && !['disconnected', 'timeout'].includes(err.code)
+        && !(err.code === 'invalid_http_response' && err.status >= 500)) throw err;
       return this.call('publish', { message, options: stableOptions });
     }
   }

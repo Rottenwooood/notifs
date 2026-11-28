@@ -37,6 +37,13 @@ export function messagingRoutes(app: FastifyInstance, service: MessagingService)
   app.put('/api/endpoints', handler('endpoints.put'));
   app.get('/api/endpoints', handler('endpoints.list', () => ({})));
   app.post('/api/endpoints/resume', handler('endpoints.resume'));
+  app.delete('/api/endpoints/:endpoint', handler('endpoints.remove', req => {
+    const body = req.body;
+    if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body))) {
+      throw new MessagingError('invalid_input', '删除选项必须为 JSON 对象');
+    }
+    return { ...body, ...(req.params as object) };
+  }));
   app.put('/api/subscriptions', handler('subscriptions.put'));
   app.get('/api/subscriptions', handler('subscriptions.list', () => ({})));
   app.delete('/api/subscriptions/:name', handler('subscriptions.remove', req => req.params));

@@ -26,8 +26,10 @@ token 用 `{file:...}` 注入，不提交到 Git。`opencode mcp list` 检查连
 | 配置对象 | 工具 |
 | --- | --- |
 | 身份 | create_identity、list_identities、rotate_identity、set_identity_enabled |
-| 目标 | set_endpoint、list_endpoints、resume_endpoint |
-| 订阅 | set_subscription、list_subscriptions、remove_subscription |
+| 目标 | set_endpoint、resume_endpoint、remove_endpoint |
+| 订阅 | set_subscription、remove_subscription |
+
+普通身份也可调用 `status`、`list_endpoints` 和 `list_subscriptions`，结果按身份限定范围。
 
 例如管理者调用 set_endpoint：
 

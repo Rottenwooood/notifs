@@ -16,6 +16,7 @@ async function main(): Promise<void> {
   await messaging.call('authenticate', token);
   const ipc = await listenMessagingIPC(config.socketPath, messaging);
   const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'));
+  await adapters.ready;
   const app = buildServer({messaging, logLevel: config.logLevel});
   await app.listen({host: config.host, port: config.port});
   logger.info({address: app.server.address(), socket: config.socketPath}, 'notifs started');
