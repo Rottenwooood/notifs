@@ -53,4 +53,3 @@ export function renderUserPrompt(batch: MessageBatch): string {
   const input = batch.messages.map(message => `${messageBody(message)}\n[notifs] ${JSON.stringify(messageMetadata(message))}`).join('\n\n');
   return batch.messages.some(message => messageReply(message.content) !== undefined) ? `${input}\n\n${REPLY_GUIDE}` : input;
 }
-

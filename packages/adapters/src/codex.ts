@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
 import { renderAgentMessages, renderUserPrompt } from './agent-message.ts';
-import { AgentDeliveryError, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
+import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
 import { CodexClient, CodexRpcError } from './codex-client.ts';
 
 interface CodexConfig {
@@ -58,9 +58,15 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
     const invoke = <T>(method: string, params: object) => rpc.call<T>(method, params, ctx.signal);
     return await deliverAgentBatch(batch, ctx, config.session_mode ?? 'fixed', config.reply_secret_env, {
       scope, fixed: config.thread,
-      async create() {
+      async create(groupKey) {
         try {
+          const name = await agentSessionLabel(ctx.state!, scope, groupKey);
+          const { data } = await invoke<{ data: { id: string; name?: string }[] }>('thread/list', { searchTerm: name, sourceKinds: ['appServer'] });
+          const existing = data.find(thread => thread.name === name);
+          if (existing) return existing.id;
           const { thread } = await invoke<ThreadResult>('thread/start', { cwd: config.cwd, ephemeral: false });
+          // App Server creates the rollout lazily. Naming the thread persists it before we save its ID.
+          await invoke('thread/name/set', { threadId: thread.id, name });
           rpc.loaded.add(thread.id);
           return thread.id;
         } catch (error) {

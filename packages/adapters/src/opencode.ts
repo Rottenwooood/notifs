@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
 import { validateWebhook } from './webhook.ts';
 import { messageMetadata, renderAgentMessages, renderUserPrompt } from './agent-message.ts';
-import { AgentDeliveryError, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
+import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
 
 const SESSION_ID = /^ses[\w-]+$/;
 /** OpenCode 2.x: the host owns the model, agent and permissions. */
@@ -52,13 +52,7 @@ export async function deliverOpenCode(
     return await deliverAgentBatch(batch, ctx, (config.session_mode ?? 'fixed') as SessionMode, config.reply_secret_env as string | undefined, {
       scope, fixed: config.session as string | undefined,
       async create(groupKey) {
-        const namespaceKey = `namespace:${scope}`;
-        let namespace = await ctx.state!.read(namespaceKey);
-        if (typeof namespace !== 'string') {
-          namespace = randomUUID();
-          await ctx.state!.write(namespaceKey, namespace);
-        }
-        const title = `notifs-${createHash('sha256').update(JSON.stringify([namespace, groupKey])).digest('hex').slice(0, 32)}`;
+        const title = await agentSessionLabel(ctx.state!, scope, groupKey);
         const list = await call(`/api/session?search=${title}`);
         if (!list.ok) throw failure(list);
         const found = (await list.json() as { data?: { id: string; title: string }[] }).data?.find(session => session.title === title);

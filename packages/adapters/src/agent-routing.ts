@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { AdapterState, FeishuReplyHandle, MessageBatch, DeliveryContext, SendResult } from '@notify-hub/contracts';
 import { messageReply, verifyFeishuReply } from './reply.ts';
 import { openBatchState } from './batch-state.ts';
@@ -6,6 +7,17 @@ export const SESSION_MODES = ['fixed', 'thread', 'chat', 'batch'] as const;
 export type SessionMode = typeof SESSION_MODES[number];
 export class AgentDeliveryError extends Error {
   constructor(message: string, readonly retryable = false) { super(message); }
+}
+
+export async function agentSessionLabel(state: AdapterState, scope: string, group: string): Promise<string> {
+  const key = `namespace:${scope}`;
+  let namespace = await state.read(key);
+  if (typeof namespace !== 'string') {
+    namespace = randomUUID();
+    await state.write(key, namespace);
+  }
+  const label = createHash('sha256').update(JSON.stringify([namespace, group])).digest('hex').slice(0, 32);
+  return `notifs-${label}`;
 }
 
 interface RoutedBatch {
