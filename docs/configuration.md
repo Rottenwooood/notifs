@@ -24,6 +24,7 @@
 | stream | `{}` | 在接收端主动建立的 WebSocket 上推批次并等回执 |
 | opencode | `{"url":"http://127.0.0.1:4096","session":"ses_...","headers_env":"OPENCODE_HEADERS","delivery":"steer","user_prompt":true}` | 调用 OpenCode 2.x；`user_prompt` 为 true 时走 `/prompt` 写成用户提示词，否则走 `/synthetic` 写成不可信数据块 |
 | local | `{}` 或 `{"logOnly":true}` | Linux notify-send 或日志 |
+| codex | `{"thread":"<Codex thread ID>"}` | 调用本机 Codex App Server，默认以工具输出交付 |
 | feishu | `{"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/..."}` | 飞书群机器人 |
 | feishu-app | `{"receiveId":"oc_...","receiveIdType":"chat_id","msgType":"card"}` | 飞书应用；`text`/`post`/`card` 三种形态，服务环境提供 FEISHU_APP_ID / FEISHU_APP_SECRET |
 | ntfy | `{"topic":"topic","server":"https://ntfy.sh"}` | ntfy |
@@ -48,9 +49,13 @@ webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}
 
 ## agent 宿主的两个边界
 
+Codex 与 OpenCode 共用 `session_mode` 的四种路由。Codex 固定模式使用 `thread`，动态模式可用 `cwd` 指定宿主绝对工作目录。服务环境设置 `NOTIFS_CODEX_BIN` 为 Codex 可执行文件的绝对路径，可用 `CODEX_HOME` 指定宿主配置和线程数据目录。服务启动独立 App Server，以本机 stdio JSON-RPC 连接。宿主进程继承基本环境及 OpenAI 凭据；自定义宿主所需环境变量可由服务管理员用 `NOTIFS_CODEX_FORWARD_ENV` 指定名称。
+
+Codex 默认经 `turn/start.toolOutput` 投递不可信数据。只有可信入口才可启用 `user_prompt:true`。此时默认等待当前轮结束，配置 `delivery:"steer"` 会在轮 ID 匹配时追加到当前轮。App Server 返回接管后中心确认批次；Agent 如需回发，仍显式调用 notifs。该连接没有交互审批界面；任务所需权限由 Codex 宿主配置。
+
 agent 接入分两个方向，不能用解析模型最终文本代替协议：
 
-- **中心 → agent**：由宿主 adapter 调用该宿主的非 user_prompt 输入接口。`opencode` 的现有实现调用 `/api/session/{id}/synthetic`，写入 synthetic 输入，不是用户提示词。
+- **中心 → agent**：普通消息通过宿主的 synthetic 或工具输出接口交付；明确配置的可信入口可用用户提示词。
 - **agent → 中心**：agent 必须用 notifs 身份调用 MCP `send`，或直接 `POST /api/messages`，正文是 `{type,content}`。中心不读取、不解析模型的最终文本；没有文本回复桥。
 
 MCP 配置示例（agent 身份）：

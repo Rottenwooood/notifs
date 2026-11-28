@@ -8,6 +8,7 @@ import { feishuAppDelivery } from './feishu-app.ts';
 import { webhookAdapter } from './webhook.ts';
 import { opencodeAdapter } from './opencode.ts';
 import { streamAdapter } from './stream.ts';
+import { codexAdapter } from './codex.ts';
 import { renderBatch } from './render.ts';
 
 export { localAdapter, type LocalConfig } from './local.ts';
@@ -17,7 +18,7 @@ export { wecomAdapter, type WecomConfig } from './wecom.ts';
 export { feishuAdapter, feishuSign, buildFeishuBody, type FeishuConfig } from './feishu.ts';
 export { feishuAppDelivery, deliverFeishuApp, type FeishuAppConfig } from './feishu-app.ts';
 export { webhookAdapter, validateWebhook, deliverWebhook } from './webhook.ts';
-export { opencodeAdapter, validateOpenCode, deliverOpenCode, renderAgentMessages } from './opencode.ts';
+export { opencodeAdapter, validateOpenCode, deliverOpenCode } from './opencode.ts';
 export { renderMessage, renderBatch } from './render.ts';
 export { parseFeishuEvent, feishuMessageFromEvent, type FeishuInboundEvent, type FeishuMessageEventData } from './feishu-inbound.ts';
 export { startFeishuInbound, type FeishuInboundOptions } from './feishu-inbound-server.ts';
@@ -49,6 +50,7 @@ const REGISTRY = new Map<string, DeliveryAdapter>([
   [webhookAdapter.kind, webhookAdapter],
   [opencodeAdapter.kind, opencodeAdapter],
   [streamAdapter.kind, streamAdapter],
+  [codexAdapter.kind, codexAdapter],
 ]);
 
 export function getAdapter(kind: string): DeliveryAdapter | undefined {
@@ -66,3 +68,6 @@ export function validateDelivery(kind: string, config: unknown): {ok: true} | {o
 }
 
 export { deliverBatch } from './delivery.ts';
+export { closeCodexHost } from './codex.ts';
+
+export { renderAgentMessages } from './agent-message.ts';

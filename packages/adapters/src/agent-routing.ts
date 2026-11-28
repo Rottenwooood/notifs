@@ -63,7 +63,7 @@ interface SessionHost {
   scope: string;
   fixed?: string;
   create(groupKey: string): Promise<string>;
-  send(session: string, batch: MessageBatch, groupKey: string): Promise<SendResult>;
+  send(session: string, batch: MessageBatch, groupKey: string, progress: AdapterState): Promise<SendResult>;
 }
 
 /** One consumer per endpoint serializes session creation and batch progress. */
@@ -90,7 +90,7 @@ export async function deliverAgentBatch(
         }
       }
       if (!session) throw new AgentDeliveryError('缺少固定会话 ID');
-      const result = await host.send(session, group.batch, group.key);
+      const result = await host.send(session, group.batch, group.key, progress);
       if (!result.ok) return result;
       providerId = result.providerId;
       await progress.write(address, true);

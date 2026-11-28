@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pino } from 'pino';
+import { closeCodexHost } from '@notify-hub/adapters';
 import { buildServer } from './app.ts';
 import { loadConfig } from './config.ts';
 import { controllerToken } from './credentials.ts';
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
   const stop = async () => {
     if (stopping) return; stopping = true;
     if (cleanup) clearInterval(cleanup);
-    await ipc.close(); await app.close(); await adapters.stop(); await messaging.close();
+    await ipc.close(); await app.close(); await adapters.stop(); closeCodexHost(); await messaging.close();
   };
   process.on('SIGINT', () => void stop()); process.on('SIGTERM', () => void stop());
 }

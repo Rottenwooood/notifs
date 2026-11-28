@@ -1,0 +1,135 @@
+import { createHash } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
+import { renderAgentMessages, renderUserPrompt } from './agent-message.ts';
+import { AgentDeliveryError, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
+import { CodexClient, CodexRpcError } from './codex-client.ts';
+
+interface CodexConfig {
+  session_mode?: SessionMode;
+  thread?: string;
+  cwd?: string;
+  reply_secret_env?: string;
+  user_prompt?: boolean;
+  delivery?: 'queue' | 'steer';
+}
+
+const HOST_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'CODEX_HOME', 'OPENAI_API_KEY'];
+let client: CodexClient | undefined;
+
+function host(ctx: DeliveryContext): CodexClient {
+  if (client && !client.closed) return client;
+  const binary = ctx.resolveSecret('NOTIFS_CODEX_BIN');
+  if (!binary || !isAbsolute(binary)) throw new AgentDeliveryError('服务环境需要配置绝对路径 NOTIFS_CODEX_BIN');
+  const extra = (ctx.resolveSecret('NOTIFS_CODEX_FORWARD_ENV') ?? '').split(',');
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of [...HOST_ENV, ...extra.map(item => item.trim()).filter(item => /^[a-zA-Z_]\w*$/.test(item))]) {
+    const value = ctx.resolveSecret(name);
+    if (value !== undefined) env[name] = value;
+  }
+  client = new CodexClient(binary, env);
+  return client;
+}
+
+export function closeCodexHost(): void { client?.close(); }
+
+interface ThreadResult {
+  thread: {
+    id: string;
+    status: { type: string };
+    turns: { id: string; status: string; items: { type: string; output?: unknown; content?: unknown }[] }[];
+  };
+}
+
+function errorResult(error: unknown): Extract<SendResult, { ok: false }> {
+  if (error instanceof AgentDeliveryError) return { ok: false, retryable: error.retryable, error: error.message };
+  if (error instanceof CodexRpcError) {
+    const retryable = /active turn|turn .*in progress|busy|try again|retry|overloaded|no turn.*in progress/i.test(error.message)
+      || error.code === -32603;
+    return { ok: false, retryable, error: `Codex App Server 请求失败（${error.code}）` };
+  }
+  return { ok: false, retryable: true, error: String(error) };
+}
+
+async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: DeliveryContext): Promise<SendResult> {
+  try {
+    const rpc = host(ctx);
+    const scope = JSON.stringify([ctx.resolveSecret('NOTIFS_CODEX_BIN'), ctx.resolveSecret('CODEX_HOME'), config.cwd]);
+    const invoke = <T>(method: string, params: object) => rpc.call<T>(method, params, ctx.signal);
+    return await deliverAgentBatch(batch, ctx, config.session_mode ?? 'fixed', config.reply_secret_env, {
+      scope, fixed: config.thread,
+      async create() {
+        try {
+          const { thread } = await invoke<ThreadResult>('thread/start', { cwd: config.cwd, ephemeral: false });
+          rpc.loaded.add(thread.id);
+          return thread.id;
+        } catch (error) {
+          const failure = errorResult(error);
+          throw new AgentDeliveryError(failure.error, failure.retryable);
+        }
+      },
+      async send(threadId, group, groupKey, progress) {
+        const marker = 'notifs:' + createHash('sha256').update(JSON.stringify([batch.id, groupKey])).digest('hex');
+        const started = `submitted:${marker}`;
+        try {
+          if (!rpc.loaded.has(threadId)) {
+            const { thread } = await invoke<ThreadResult>('thread/resume', { threadId, excludeTurns: true });
+            rpc.loaded.add(thread.id);
+          }
+          if (await progress.read(started) === true) {
+            const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+            const turns = thread.turns ?? [];
+            const found = turns.find(turn => turn.items?.some(item =>
+              (item.type === 'functionCallOutput' && JSON.stringify(item.output)?.includes(marker)) ||
+              (item.type === 'userMessage' && JSON.stringify(item.content)?.includes(marker)),
+            ));
+            if (found) return { ok: true, providerId: found.id };
+            if (thread.status.type === 'active') throw new AgentDeliveryError('等待 Codex 确认上一次提交', true);
+          }
+          const userPrompt = config.user_prompt === true;
+          const text = `[${marker}]\n${userPrompt ? renderUserPrompt(group) : renderAgentMessages(group)}`;
+          const input = userPrompt ? [{ type: 'text', text }] : [];
+          const active = rpc.activeTurns.get(threadId);
+          if (userPrompt && config.delivery !== 'steer' && active) throw new AgentDeliveryError('等待 Codex 当前轮次结束', true);
+          await progress.write(started, true);
+          try {
+            if (userPrompt && active) {
+              const result = await invoke<{ turnId: string }>('turn/steer', {
+                threadId, expectedTurnId: active, input, clientUserMessageId: marker,
+              });
+              return { ok: true, providerId: result.turnId };
+            }
+            const result = await invoke<{ turn: { id: string } }>('turn/start', {
+              threadId, input,
+              ...(userPrompt ? { clientUserMessageId: marker } : { toolOutput: { name: 'notifs_message', output: text, retain: true } }),
+            });
+            return { ok: true, providerId: result.turn.id };
+          } catch (error) {
+            if (error instanceof CodexRpcError) await progress.write(started, false);
+            throw error;
+          }
+        } catch (error) { return errorResult(error); }
+      },
+    });
+  } catch (error) { return errorResult(error); }
+}
+
+export const codexAdapter: DeliveryAdapter = {
+  kind: 'codex',
+  validateConfig(value) {
+    const config = value as CodexConfig | null;
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return { ok: false, error: 'codex 配置必须为对象' };
+    const mode = config.session_mode ?? 'fixed';
+    if (!SESSION_MODES.includes(mode) ||
+      (mode === 'fixed' ? typeof config.thread !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(config.thread) : config.thread !== undefined) ||
+      (config.cwd !== undefined && (typeof config.cwd !== 'string' || !isAbsolute(config.cwd))) ||
+      (config.user_prompt !== undefined && typeof config.user_prompt !== 'boolean') ||
+      (config.reply_secret_env !== undefined && typeof config.reply_secret_env !== 'string') ||
+      (config.delivery !== undefined && config.delivery !== 'queue' && config.delivery !== 'steer')) {
+      return { ok: false, error: 'codex 的 session_mode 取 fixed（要求 thread）、thread、chat 或 batch；cwd 为绝对路径，delivery 取 queue 或 steer' };
+    }
+    if (config.delivery === 'steer' && !config.user_prompt) return { ok: false, error: 'turn/steer 仅接受显式配置的用户提示词' };
+    return { ok: true };
+  },
+  deliver: (batch, config, context) => deliverCodex(batch, config as CodexConfig, context),
+};
