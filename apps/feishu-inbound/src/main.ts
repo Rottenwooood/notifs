@@ -11,6 +11,12 @@ const token = process.env.NOTIFS_TOKEN;
 const appId = process.env.FEISHU_APP_ID;
 const appSecret = process.env.FEISHU_APP_SECRET;
 const verificationToken = process.env.FEISHU_VERIFICATION_TOKEN;
+const replyEndpoint = process.env.FEISHU_REPLY_ENDPOINT;
+const replySecret = process.env.FEISHU_REPLY_SECRET;
+if ((replyEndpoint || replySecret) && (!replyEndpoint || !replySecret || !appId || Buffer.byteLength(replySecret) < 32)) {
+  throw new Error('回复句柄需要 FEISHU_REPLY_ENDPOINT、FEISHU_APP_ID 和至少 32 字节的 FEISHU_REPLY_SECRET');
+}
+const replyIssuer = appId && replyEndpoint && replySecret ? { appId, endpoint: replyEndpoint, secret: replySecret } : undefined;
 const onlyRelevant = process.env.FEISHU_ONLY_RELEVANT !== 'false';
 const allowedOpenIds = (process.env.FEISHU_ALLOWED_OPEN_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
 if (!token) throw new Error('缺少 NOTIFS_TOKEN（入站身份凭据）');
@@ -23,7 +29,7 @@ process.on('exit', releaseLock);
 const client = new MessageClient({ baseUrl, token });
 
 async function publish(data: unknown): Promise<void> {
-  const converted = feishuMessageFromEvent(data as Parameters<typeof feishuMessageFromEvent>[0], onlyRelevant, allowedOpenIds);
+  const converted = feishuMessageFromEvent(data as Parameters<typeof feishuMessageFromEvent>[0], onlyRelevant, allowedOpenIds, replyIssuer);
   if (!converted) return;
   const result = await client.send(converted.message, { id: converted.idempotencyKey });
   console.log(`feishu inbound -> notifs ${result.id} recipients=${result.recipients.join(',')}`);
@@ -67,6 +73,7 @@ if (appId && appSecret) {
     path: process.env.FEISHU_INBOUND_PATH ?? '/feishu/events',
     onlyRelevant,
     allowedOpenIds,
+    replyIssuer,
     log: line => console.log(line),
   });
   mode = 'http-callback';

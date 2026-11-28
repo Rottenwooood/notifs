@@ -1,4 +1,5 @@
 import type { Json, MessageInput } from '@notify-hub/contracts';
+import { issueFeishuReply, type FeishuReplyIssuer } from './reply.ts';
 
 export type FeishuInboundEvent =
   | { kind: 'challenge'; challenge: string }
@@ -15,19 +16,7 @@ interface FeishuEnvelope {
     event_type?: string;
     token?: string;
   };
-  event?: {
-    sender?: {
-      sender_type?: string;
-      sender_id?: { open_id?: string; user_id?: string; union_id?: string };
-    };
-    message?: {
-      message_id?: string;
-      chat_id?: string;
-      chat_type?: string;
-      message_type?: string;
-      content?: string;
-    };
-  };
+  event?: FeishuMessageEventData;
 }
 
 function extractMessageText(messageType: string | undefined, raw: string | undefined): { text: string; content: unknown } {
@@ -80,7 +69,7 @@ export interface FeishuMessageEventData {
 }
 
 /** Long-connection callback data and HTTP event payload share this shape. */
-export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevant = false, allowedOpenIds?: string[]): { idempotencyKey: string; message: MessageInput } | null {
+export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevant = false, allowedOpenIds?: string[], replyIssuer?: FeishuReplyIssuer): { idempotencyKey: string; message: MessageInput } | null {
   if (data.sender?.sender_type === 'app') return null;
   // 白名单非空时只接受列出的账号；空数组或未配置表示不过滤。
   if (allowedOpenIds && allowedOpenIds.length > 0) {
@@ -99,6 +88,12 @@ export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevan
   }
   text = text.replace(/\s+/g, ' ').trim();
   const content = extracted.content;
+  const reply = replyIssuer && message.chat_id ? issueFeishuReply(replyIssuer, {
+    chat_id: message.chat_id,
+    message_id: message.message_id,
+    ...(message.root_id ? { root_id: message.root_id } : {}),
+    ...(message.parent_id ? { parent_id: message.parent_id } : {}),
+  }) : undefined;
   return {
     idempotencyKey: `feishu:${data.event_id ?? message.message_id}`,
     message: {
@@ -111,6 +106,7 @@ export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevan
         chat_id: message.chat_id ?? null,
         chat_type: message.chat_type ?? null,
         reply_to: message.parent_id ?? message.root_id ?? null,
+        ...(reply ? { reply } : {}),
         mentions: (message.mentions ?? []).map(mention => mention.name).filter((name): name is string => typeof name === 'string'),
         event_id: data.event_id ?? null,
         sender_type: data.sender?.sender_type ?? null,
@@ -129,7 +125,7 @@ export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevan
  * Map a Feishu event subscription payload to one notifs message.
  * The bridge owns platform verification and identity; the core sees only type+content.
  */
-export function parseFeishuEvent(raw: unknown, verificationToken: string, options: { onlyRelevant?: boolean; allowedOpenIds?: string[] } = {}): FeishuInboundEvent {
+export function parseFeishuEvent(raw: unknown, verificationToken: string, options: { onlyRelevant?: boolean; allowedOpenIds?: string[]; replyIssuer?: FeishuReplyIssuer } = {}): FeishuInboundEvent {
   const body = raw as FeishuEnvelope;
   if (!body || typeof body !== 'object') throw new Error('请求体必须是 JSON 对象');
   if (body.type === 'url_verification' || (body.challenge !== undefined && body.header === undefined)) {
@@ -141,7 +137,7 @@ export function parseFeishuEvent(raw: unknown, verificationToken: string, option
   if (!header || body.schema !== '2.0') throw new Error('只接受飞书 v2 事件');
   if (!verificationToken || header.token !== verificationToken) throw new Error('飞书 verification token 不匹配');
   if (header.event_type !== 'im.message.receive_v1') return { kind: 'ignore' };
-  const converted = feishuMessageFromEvent({ event_id: header.event_id, ...body.event }, options.onlyRelevant ?? false, options.allowedOpenIds);
+  const converted = feishuMessageFromEvent({ ...body.event, event_id: header.event_id }, options.onlyRelevant, options.allowedOpenIds, options.replyIssuer);
   if (!converted) return { kind: 'ignore' };
   return { kind: 'message', ...converted };
 }

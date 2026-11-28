@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { parseFeishuEvent, startFeishuInbound } from '@notify-hub/adapters';
+import { describe, expect, it } from 'vitest';
+import { feishuMessageFromEvent, messageReply, parseFeishuEvent, startFeishuInbound, verifyFeishuReply } from '@notify-hub/adapters';
 
 const TOKEN = 'verify';
 const event = {
@@ -40,6 +40,28 @@ describe('Feishu inbound adapter', () => {
     expect(() => parseFeishuEvent(event, 'wrong')).toThrow('verification token');
   });
 
+  it('signs verified return coordinates deterministically and rejects tampering', () => {
+    const issuer = { appId: 'cli_app', endpoint: 'feishu/replies', secret: 'reply test key with at least 32 bytes' };
+    const payload = structuredClone(event);
+    Object.assign(payload.event.message, { root_id: 'om_root', parent_id: 'om_parent' });
+    const parsed = parseFeishuEvent(payload, TOKEN, { replyIssuer: issuer });
+    expect(parsed.kind).toBe('message');
+    if (parsed.kind !== 'message') throw new Error('expected message');
+    const reply = messageReply(parsed.message.content);
+    const verified = verifyFeishuReply(reply, issuer.secret)!;
+    expect(verified).toMatchObject({
+      channel: 'feishu-app', endpoint: 'feishu/replies',
+      target: { app_id: 'cli_app', chat_id: 'oc_1', message_id: 'om_1', root_id: 'om_root', parent_id: 'om_parent' },
+    });
+    expect(parseFeishuEvent(payload, TOKEN, { replyIssuer: issuer })).toEqual(parsed);
+    expect(verifyFeishuReply(reply, 'wrong key')).toBeNull();
+    expect(verifyFeishuReply({ ...verified, endpoint: 'elsewhere' }, issuer.secret)).toBeNull();
+    for (const key of Object.keys(verified.target)) {
+      expect(verifyFeishuReply({ ...verified, target: { ...verified.target, [key]: 'tampered' } }, issuer.secret)).toBeNull();
+    }
+    expect(parseFeishuEvent(payload, TOKEN, { replyIssuer: issuer, allowedOpenIds: ['other'] })).toEqual({ kind: 'ignore' });
+  });
+
   it('receives a real HTTP event and publishes with an idempotency key', async () => {
     const sent: unknown[] = [];
     const server = await startFeishuInbound({
@@ -61,8 +83,6 @@ describe('Feishu inbound adapter', () => {
     }
   });
 });
-
-import { feishuMessageFromEvent } from '@notify-hub/adapters';
 
 describe('飞书入站 open_id 白名单', () => {
   const event = {

@@ -15,7 +15,7 @@ export async function startMcp(options: {baseUrl: string; token: string; socketP
     catch(err) {return {isError:true,content:[{type:'text' as const,text:err instanceof Error ? err.message : String(err)}]};}
   };
   server.registerTool('send', {
-    description:'发布消息；to 可选且仅缩小订阅范围。',
+    description:'发布消息；to 可选且仅缩小订阅范围。回复有 content.reply 的消息时，原样复制该句柄到新消息的 content.reply，并设 to 为该句柄的 endpoint。',
     inputSchema:{type:z.string().min(1),content:JsonValueSchema,to:z.array(z.string()).optional()},
   }, async ({type,content,to}) => {
     try{return {content:[{type:'text' as const,text:JSON.stringify(await client.send({type,content},{to}))}]};}

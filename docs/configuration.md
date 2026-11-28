@@ -61,6 +61,8 @@ MCP 配置示例（agent 身份）：
 
 agent 发回时使用 `type=reply` 或 `type=question`，再由订阅路由到人类目标。宿主要求 agent 在需要人回答时发送 `question` 并结束本轮，不要停在本地表单或等待状态。
 
+为飞书入站进程配置 `FEISHU_REPLY_ENDPOINT`（返回目标名）、`FEISHU_APP_ID` 和至少 32 字节的私有 `FEISHU_REPLY_SECRET`。入站验证通过后会在每条消息的 `content.reply` 附上带签名的回复句柄，绑定应用、会话、所回消息和飞书提供的根消息、父消息。未配置签发时，入站发布普通消息。Agent 回复时原样复制句柄到新消息的 `content.reply`，并将 `to` 设为 `[reply.endpoint]`。还需要由管理者配置相应回复订阅；没有匹配仍返回 `unrouted`。
+
 adapter 决定最终表现：程序保留 JSON，agent 转为宿主输入，通知渠道生成文本/卡片。核心不规定通知标题或 agent 会话字段。Discord、Windows 桌面暂未实现。
 
 ## 订阅与交付

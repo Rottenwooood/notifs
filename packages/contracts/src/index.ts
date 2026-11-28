@@ -7,6 +7,22 @@ export const JsonValueSchema: z.ZodType<Json> = z.lazy(() => z.union([
 export const MessageSchema = z.object({ type: z.string().min(1).max(200), content: JsonValueSchema }).strict();
 export type MessageInput = z.infer<typeof MessageSchema>;
 const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/);
+const feishuId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+const FeishuReplyTargetSchema = z.object({
+  app_id: feishuId,
+  chat_id: feishuId,
+  message_id: feishuId,
+  root_id: feishuId.optional(),
+  parent_id: feishuId.optional(),
+}).strict();
+export const FeishuReplyHandleSchema = z.object({
+  channel: z.literal('feishu-app'),
+  endpoint: name,
+  target: FeishuReplyTargetSchema,
+  proof: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
+}).strict();
+export type FeishuReplyHandle = z.infer<typeof FeishuReplyHandleSchema>;
+export type FeishuReplyTarget = z.infer<typeof FeishuReplyTargetSchema>;
 export const PublishOptionsSchema = z.object({
   id: z.string().min(1).max(200).optional(),
   to: z.array(name).min(1).max(100).optional(),
