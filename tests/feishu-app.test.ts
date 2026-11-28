@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feishuAppAdapter } from '@notify-hub/adapters';
-import type { AdapterMessage, SendContext, SendResult } from '@notify-hub/contracts';
+import { deliverFeishuApp, feishuAppDelivery } from '@notify-hub/adapters';
+import { issueFeishuReply } from '../packages/adapters/src/reply.ts';
+import type { AdapterMessage, DeliveryContext, Json, MessageBatch, SendResult } from '@notify-hub/contracts';
 
 const msg: AdapterMessage = {
   title: 'PR #123 有新回复',
@@ -10,15 +11,21 @@ const msg: AdapterMessage = {
   message_id: '01M4',
 };
 
-function ctxWith(secrets: Record<string, string>): SendContext {
+function ctxWith(secrets: Record<string, string>): DeliveryContext {
   return {
     endpoint: 'c1',
-    deliveryId: 'd1',
+    batchId: 'b1',
     attempt: 1,
-    idempotencyKey: 'k',
     now: new Date('2026-10-12T00:00:00Z'),
     resolveSecret: (name) => secrets[name],
   };
+}
+
+function sendMessage(message: AdapterMessage, config: Parameters<typeof deliverFeishuApp>[1], ctx: DeliveryContext) {
+  return deliverFeishuApp(batchOf([{
+    id: message.message_id, source: 'sender', type: 'reply', received_at: ctx.now.toISOString(),
+    content: { title: message.title, body: message.body, url: message.url!, severity: message.severity },
+  }]), config, ctx);
 }
 
 let calls: { url: string; init: RequestInit }[] = [];
@@ -45,7 +52,7 @@ describe('飞书应用机器人出口（feishu-app）', () => {
         ? { status: 200, json: { code: 0, tenant_access_token: 't-123', expire: 7200 } }
         : { status: 200, json: { code: 0, data: { message_id: 'om_1' } } },
     );
-    const res = await feishuAppAdapter.send(msg, { receiveId: 'oc_abc' }, ctxWith(SECRETS));
+    const res = await sendMessage(msg, { receiveId: 'oc_abc' }, ctxWith(SECRETS));
     expect(res).toMatchObject({ ok: true, providerId: 'om_1' });
 
     expect(calls[0]!.url).toContain('/open-apis/auth/v3/tenant_access_token/internal');
@@ -63,15 +70,15 @@ describe('飞书应用机器人出口（feishu-app）', () => {
         : { status: 200, json: { code: 0, data: {} } },
     );
     const ctx = ctxWith({ FEISHU_APP_ID: 'cli_cache_test', FEISHU_APP_SECRET: 's' });
-    await feishuAppAdapter.send(msg, { receiveId: 'oc_1' }, ctx);
-    await feishuAppAdapter.send(msg, { receiveId: 'oc_1' }, ctx);
+    await sendMessage(msg, { receiveId: 'oc_1' }, ctx);
+    await sendMessage(msg, { receiveId: 'oc_1' }, ctx);
     const tokenCalls = calls.filter((c) => c.url.includes('tenant_access_token'));
     expect(tokenCalls).toHaveLength(1);
   });
 
   it('缺凭据 → 明确报错且可重试', async () => {
     stubFetch(() => ({ status: 200, json: { code: 0, tenant_access_token: 'x', expire: 7200 } }));
-    const res: SendResult = await feishuAppAdapter.send(msg, { receiveId: 'oc_1' }, ctxWith({}));
+    const res: SendResult = await sendMessage(msg, { receiveId: 'oc_1' }, ctxWith({}));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toContain('缺少凭据');
   });
@@ -82,7 +89,7 @@ describe('飞书应用机器人出口（feishu-app）', () => {
         ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
         : { status: 200, json: { code: 0, data: {} } },
     );
-    await feishuAppAdapter.send(
+    await sendMessage(
       msg,
       { receiveId: 'a@b.com', receiveIdType: 'email', msgType: 'post' },
       ctxWith(SECRETS),
@@ -98,7 +105,7 @@ describe('飞书应用机器人出口（feishu-app）', () => {
         ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
         : { status: 200, json: { code: 9499, msg: 'rate limit' } },
     );
-    expect(await feishuAppAdapter.send(msg, { receiveId: 'oc_1' }, ctxWith(SECRETS))).toMatchObject({
+    expect(await sendMessage(msg, { receiveId: 'oc_1' }, ctxWith(SECRETS))).toMatchObject({
       retryable: true,
     });
 
@@ -108,20 +115,75 @@ describe('飞书应用机器人出口（feishu-app）', () => {
         ? { status: 200, json: { code: 0, tenant_access_token: 't', expire: 7200 } }
         : { status: 200, json: { code: 99991663, msg: 'no permission' } },
     );
-    expect(await feishuAppAdapter.send(msg, { receiveId: 'oc_1' }, ctxWith(SECRETS))).toMatchObject({
+    expect(await sendMessage(msg, { receiveId: 'oc_1' }, ctxWith(SECRETS))).toMatchObject({
       ok: false,
       retryable: false,
     });
   });
 
   it('配置校验', () => {
-    expect(feishuAppAdapter.validateConfig({}).ok).toBe(false);
-    expect(feishuAppAdapter.validateConfig({ receiveId: 'oc_1' }).ok).toBe(true);
+    expect(feishuAppDelivery.validateConfig({}).ok).toBe(false);
+    expect(feishuAppDelivery.validateConfig({ receiveId: 'oc_1' }).ok).toBe(true);
   });
 });
 
-import { deliverFeishuApp } from '@notify-hub/adapters';
-import type { DeliveryContext, MessageBatch } from '@notify-hub/contracts';
+it('按已验证的目标分组，拒绝错会话和篡改后再出站', async () => {
+  const secret = 'a dedicated signing key for this test';
+  const issuer = { appId: SECRETS.FEISHU_APP_ID, endpoint: 'c1', secret };
+  const first = issueFeishuReply(issuer, { chat_id: 'oc_1', message_id: 'om_a' });
+  const second = issueFeishuReply(issuer, { chat_id: 'oc_2', message_id: 'om_b' });
+  const batch = batchOf([first, second].map((reply, index) => ({
+    id: `m${index}`, type: 'reply', source: 'agent', received_at: '2026-11-24T00:00:00Z',
+    content: { reply, markdown: '**正文**', feishu: { mentions: ['ou_test'], images: ['img_v2_test'], files: ['file_v2_test'] } },
+  })));
+  const ctx = ctxWith({ ...SECRETS, FEISHU_REPLY_SECRET: secret });
+  stubFetch(url => ({
+    status: 200, json: url.includes('tenant_access_token') ? { code: 0, tenant_access_token: 't' } : { code: 0 },
+  }));
+  await expect(deliverFeishuApp(batch, { receiveId: 'oc_1' }, ctx)).resolves.toMatchObject({ ok: false, retryable: false });
+  expect(calls).toHaveLength(0);
+  const forged = structuredClone(batch);
+  (forged.messages[0]!.content as { reply: typeof first }).reply.target.message_id = 'om_forged';
+  await expect(deliverFeishuApp(forged, { replyPolicy: 'dynamic' }, ctx)).resolves.toMatchObject({ ok: false, retryable: false });
+  expect(calls).toHaveLength(0);
+  await expect(deliverFeishuApp(batch, { replyPolicy: 'dynamic', msgType: 'post' }, ctx)).resolves.toMatchObject({ ok: true });
+  const messages = calls.filter(call => call.url.includes('/im/v1/messages'));
+  expect(messages.map(call => call.url.split('/').at(-2))).toEqual(['om_a', 'om_a', 'om_b', 'om_b']);
+  const post = JSON.parse(String(messages[0]?.init.body));
+  expect(post).toMatchObject({ reply_in_thread: true, msg_type: 'post' });
+  expect(JSON.parse(post.content).zh_cn.content.flat()).toEqual([
+    { tag: 'md', text: '**正文**' }, { tag: 'at', user_id: 'ou_test' }, { tag: 'img', image_key: 'img_v2_test' },
+  ]);
+  expect(JSON.parse(String(messages[1]?.init.body))).toMatchObject({ msg_type: 'file', content: '{"file_key":"file_v2_test"}' });
+});
+
+it('刷新失效凭据后使用相同 uuid，批次重试跳过已接管的分片', async () => {
+  const ctx = ctxWith({ ...SECRETS, FEISHU_APP_ID: 'cli_s18_retry' });
+  const saved = new Map<string, Json>();
+  ctx.state = {
+    async read(key) { return saved.get(key); },
+    async write(key, value) { saved.set(key, value); },
+  };
+  let auth = 0;
+  let failFile = true;
+  stubFetch((url, init) => {
+    if (url.includes('tenant_access_token')) return { status: 200, json: { code: 0, tenant_access_token: `t${++auth}` } };
+    if (auth === 1) return { status: 200, json: { code: 99991661 } };
+    return failFile && JSON.parse(String(init.body)).msg_type === 'file' ? { status: 503, json: {} } : { status: 200, json: { code: 0 } };
+  });
+  const batch = batchOf([{
+    id: 'm', source: 'agent', type: 'reply', received_at: '2026-11-24T00:00:00Z',
+    content: { text: 'ready', feishu: { files: ['file_v2_test'] } },
+  }]);
+  await expect(deliverFeishuApp(batch, { receiveId: 'oc_ok' }, { ...ctx, attempt: 5 })).resolves.toMatchObject({ ok: false, retryable: true });
+  failFile = false;
+  await expect(deliverFeishuApp(batch, { receiveId: 'oc_ok' }, { ...ctx, attempt: 6 })).resolves.toMatchObject({ ok: true });
+  const requests = calls.filter(call => call.url.includes('/im/v1/messages')).map(call => JSON.parse(String(call.init.body)));
+  expect(requests.map(req => req.msg_type)).toEqual(['text', 'text', 'file', 'file']);
+  expect(requests[0].uuid).toBe(requests[1].uuid);
+  expect(requests[2].uuid).toBe(requests[3].uuid);
+  expect(requests[0].uuid).not.toBe(requests[2].uuid);
+});
 
 const deliveryCtx: DeliveryContext = {
   endpoint: 'e1',

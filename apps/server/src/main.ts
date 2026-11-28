@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { pino } from 'pino';
 import { buildServer } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -18,7 +19,9 @@ async function main(): Promise<void> {
   const streams = new StreamGateway(messaging);
   const clientService = streams.service();
   const ipc = await listenMessagingIPC(config.socketPath, clientService);
-  const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'), streams);
+  const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'), {
+    streams, stateDir: join(config.dataDir, 'adapter-state'),
+  });
   await adapters.ready;
   const app = buildServer({messaging: clientService, logLevel: config.logLevel});
   const detach = streams.attach(app.server);

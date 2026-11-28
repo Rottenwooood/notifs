@@ -30,7 +30,9 @@
 | bark | `{"key":"..."}` | Bark |
 | wecom | `{"webhookKey":"..."}` | 企业微信机器人 |
 
-`feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`card` 用 2.0 卡片：正文按消息分节，`markdown` 优先于 `body`，`url` 变成该节自己的按钮，`severity` 决定标题栏配色（info 蓝、warn 橙、critical 红）；没有显式 `title` 且只是 info 时不加标题栏。单张正文超过 `maxCardChars`（默认 6000）时按行边界分片并标注段号，不再静默截断；分片中途失败返回不可重试，避免重复发送已成功的卡片。注意 2.0 卡片在消息回读接口里会显示成"请升级客户端"的占位表示，这是表示层差异，客户端渲染正常。
+`feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`post` 和 2.0 卡片保留每条消息的分节、`markdown` 和链接。卡片的 `severity` 决定标题栏颜色；没有显式 `title` 的普通消息可省略标题栏。长正文按行边界分片，单片还受飞书请求体限制。消息内可用 `"feishu":{"mentions":["ou_…"],"images":["img_…"],"files":["file_…"]}`。图片和文件使用同一应用已上传取得的 key；富文本内嵌图片，其他形态的图片和所有文件各发独立消息。已完成的分片在 `adapter-state/` 保留进度，整批确认后清理。重试复用飞书请求的 `uuid`；飞书的服务端去重窗口为一小时。
+
+飞书出站使用同一签发密钥（默认从服务环境变量 `FEISHU_REPLY_SECRET` 读取，可用配置 `replySecretEnv` 指定变量名）。`replyPolicy` 默认为 `thread_only`，只接受与该目标的 `receiveId` 会话一致的有效句柄；`dynamic` 允许在同一应用内按已签名的实际会话回复，也可省略固定 `receiveId`；`disabled` 始终按固定配置投递。同批带句柄的回复按原消息分组。启用回复后，伪造、应用或目标不符的句柄会把批次保留为 held。
 
 OpenCode session 由宿主预先创建并选择模型、权限和工作目录。`headers_env` 指向 **notifs 服务环境**中的 headers JSON（例如 Basic Authorization），不要提交凭据；也支持私有配置 `headers`。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列，等待宿主调度。adapter 用批次派生的稳定宿主消息 ID 重试，不创建新会话。`user_prompt: true` 时正文是用户提示词，入口渠道必须自带身份校验（例如飞书入站的 open_id 白名单）；不配置时仍是 `<agent-messages>` 不可信数据块。该适配器不代表其他 agent 宿主已经接通。
 

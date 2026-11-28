@@ -21,7 +21,8 @@ export const MAX_TEXT_CHARS = 18_000;
 
 /** 按字符上限截断并补省略号；只用于人类渠道的最终文本。 */
 export function clip(text: string): string {
-  return text.length <= MAX_TEXT_CHARS ? text : `${text.slice(0, MAX_TEXT_CHARS - 1)}…`;
+  if (text.length <= MAX_TEXT_CHARS) return text;
+  return `${text.slice(0, MAX_TEXT_CHARS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 }
 
 /** Adapter-side rendering: the core never decides title, body or severity. */

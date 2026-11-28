@@ -2,6 +2,7 @@ import type { EndpointSpec, MessageBatch, MessagingService } from '@notify-hub/c
 import { deliverBatch } from '@notify-hub/adapters';
 import { EndpointWake, type EndpointChange, type HubChange } from './endpoint-wake.ts';
 import type { StreamGateway } from './stream-gateway.ts';
+import { adapterState } from './adapter-state.ts';
 
 type AdapterService = MessagingService & { onChange(listener: (change: HubChange) => void): () => void };
 
@@ -12,7 +13,7 @@ interface Consumer {
 }
 
 /** Each configured push destination consumes the same durable queue. */
-export function startAdapters(service: AdapterService, token: string, onError: (error: unknown) => void, streams?: StreamGateway): { ready: Promise<void>; stop(): Promise<void> } {
+export function startAdapters(service: AdapterService, token: string, onError: (error: unknown) => void, { streams, stateDir }: { streams?: StreamGateway; stateDir?: string } = {}): { ready: Promise<void>; stop(): Promise<void> } {
   const shutdown = new AbortController();
   const consumers = new Map<string, Consumer>();
   const loops = new Set<Promise<void>>();
@@ -44,13 +45,16 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         renew = setInterval(() => { void service.call('delivery.renew', token, currentLease).catch(onError); }, 10_000);
         renew.unref();
         const { delivery } = consumer.spec;
+        const state = stateDir ? adapterState(stateDir, delivery.kind, endpoint) : undefined;
         const result = await deliverBatch(delivery.kind, batch, delivery.config, {
           endpoint, attempt: batch.attempt, now: new Date(), signal,
           resolveSecret: name => process.env[name],
           dispatchStream: connection && (batch => connection.dispatch(batch, signal)),
+          state,
         });
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);
+        if (result.ok && state) await state.remove(`batch:${batch.id}`).catch(onError);
         if (!result.ok) onError(new Error(`${endpoint} 不可重试的投递错误：${result.error}；批次已保留为 held`));
         backoff = 0;
       } catch (err) {

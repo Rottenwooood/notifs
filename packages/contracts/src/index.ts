@@ -136,6 +136,11 @@ export interface DeliveryContext {
   signal?: AbortSignal;
   resolveSecret(name: string): string | undefined;
   dispatchStream?: (batch: MessageBatch) => Promise<SendResult>;
+  state?: AdapterState;
+}
+export interface AdapterState {
+  read(key: string): Promise<Json | undefined>;
+  write(key: string, value: Json): Promise<void>;
 }
 export interface DeliveryAdapter {
   kind: string;

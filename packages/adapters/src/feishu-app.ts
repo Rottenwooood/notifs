@@ -1,13 +1,14 @@
+import { createHash } from 'node:crypto';
 import type {
   DeliveryAdapter,
   DeliveryContext,
   MessageBatch,
-  OutboundAdapter,
   AdapterMessage,
   SendContext,
   SendResult,
 } from '@notify-hub/contracts';
 import { clip, renderBatch, renderMessage } from './render.ts';
+import { messageReply, verifyFeishuReply } from './reply.ts';
 
 /**
  * 飞书**应用机器人**（开放平台应用，非群自定义机器人）。
@@ -21,7 +22,7 @@ import { clip, renderBatch, renderMessage } from './render.ts';
  */
 export interface FeishuAppConfig {
   /** 目标 id：群用 chat_id，单聊可用 open_id / user_id / email */
-  receiveId: string;
+  receiveId?: string;
   /** chat_id（默认）| open_id | user_id | union_id | email */
   receiveIdType?: 'chat_id' | 'open_id' | 'user_id' | 'union_id' | 'email';
   /** 凭据在服务环境里的名字，默认 FEISHU_APP_ID / FEISHU_APP_SECRET */
@@ -33,6 +34,8 @@ export interface FeishuAppConfig {
   maxCardChars?: number;
   /** open.feishu.cn（默认）或 open.larksuite.com */
   domain?: string;
+  replyPolicy?: 'disabled' | 'thread_only' | 'dynamic';
+  replySecretEnv?: string;
 }
 
 interface CachedToken {
@@ -79,17 +82,13 @@ async function tenantToken(c: FeishuAppConfig, ctx: SendContext): Promise<string
     throw new Error(`换取 tenant_access_token 失败: code=${json.code} ${json.msg ?? ''}`);
   }
   // 提前 5 分钟过期，避免边界
-  const ttlMs = Math.max(60, (json.expire ?? 7200) - 300) * 1000;
+  const seconds = json.expire ?? 7200;
+  const ttlMs = Math.max(0, seconds - Math.min(300, seconds / 2)) * 1000;
   tokenCache.set(key, { token: json.tenant_access_token, expiresAt: ctx.now.getTime() + ttlMs });
   return json.tenant_access_token;
 }
 
-function buildContent(msg: AdapterMessage, c: FeishuAppConfig): string {
-  if (c.msgType === 'post') {
-    const lines: unknown[][] = [[{ tag: 'text', text: clip(msg.body) }]];
-    if (msg.url) lines.push([{ tag: 'a', text: msg.url, href: msg.url }]);
-    return JSON.stringify({ zh_cn: { title: clip(msg.title), content: lines } });
-  }
+function textContent(msg: AdapterMessage): string {
   const text = [msg.title, msg.body, msg.url].filter(Boolean).join('\n');
   return JSON.stringify({ text: clip(text) });
 }
@@ -99,6 +98,7 @@ interface CardSection {
   title?: string;
   markdown: string;
   url?: string;
+  extra?: RichFields;
 }
 
 type Severity = 'info' | 'warn' | 'critical';
@@ -121,7 +121,7 @@ function sectionsOf(batch: MessageBatch): { sections: CardSection[]; severity: S
     const one = renderMessage(message);
     const raw = recordOf(message.content);
     const explicitTitle = typeof raw?.title === 'string' && raw.title.trim() !== '';
-    return { one, explicitTitle };
+    return { one, explicitTitle, extra: richFields(raw?.feishu) };
   });
 
   const severity = rendered.reduce<Severity>(
@@ -129,43 +129,36 @@ function sectionsOf(batch: MessageBatch): { sections: CardSection[]; severity: S
     'info',
   );
 
-  const sections: CardSection[] = rendered.map(({ one, explicitTitle }) => ({
+  const sections: CardSection[] = rendered.map(({ one, extra }) => ({
     // 单条消息的显式标题已经进 header，不再在正文里重复一次。
     ...(rendered.length > 1 ? { title: one.title } : {}),
     markdown: one.markdown ?? one.body,
     ...(one.url ? { url: one.url } : {}),
+    extra,
   }));
 
   const title = rendered.length > 1
     ? `${rendered.length} 条消息`
-    : rendered[0]?.explicitTitle ? rendered[0].one.title : undefined;
+    : rendered[0] && (rendered[0].explicitTitle || severity !== 'info') ? rendered[0].one.title : undefined;
 
   return { sections, severity, title };
 }
 
 /** 按行边界切分长文本；单行自身超限时硬切，保证每片不超过 limit。 */
 function splitText(text: string, limit: number): string[] {
-  if (text.length <= limit) return [text];
+  const points = Array.from(text);
+  if (points.length <= limit) return [text];
   const parts: string[] = [];
-  let current = '';
-  for (const line of text.split('\n')) {
-    const piece = line.length > limit ? line : `${line}\n`;
-    if (piece.length > limit && !current) {
-      for (let i = 0; i < line.length; i += limit) parts.push(line.slice(i, i + limit));
-      continue;
+  for (let begin = 0; begin < points.length;) {
+    let end = Math.min(begin + limit, points.length);
+    if (end < points.length) {
+      const newline = points.lastIndexOf('\n', end - 1);
+      if (newline >= begin) end = newline + 1;
     }
-    if (current.length + piece.length > limit) {
-      if (current) parts.push(current.trimEnd());
-      current = '';
-      if (line.length > limit) {
-        for (let i = 0; i < line.length; i += limit) parts.push(line.slice(i, i + limit));
-        continue;
-      }
-    }
-    current += piece;
+    parts.push(points.slice(begin, end).join(''));
+    begin = end;
   }
-  if (current.trim()) parts.push(current.trimEnd());
-  return parts.length ? parts : [text.slice(0, limit)];
+  return parts;
 }
 
 /** 把分节打包成若干张卡片；单节过长时在节内切分，继页保留原小标题。 */
@@ -176,12 +169,13 @@ function packCards(sections: CardSection[], limit: number): CardSection[][] {
   const push = () => { if (current.length) { cards.push(current); current = []; used = 0; } };
 
   for (const section of sections) {
-    const pieces = splitText(section.markdown, limit);
+    const pieces = splitText(section.markdown, Math.max(1, limit - (section.title?.length ?? 0) - 3));
     pieces.forEach((markdown, index) => {
       const piece: CardSection = {
         ...(section.title ? { title: index === 0 ? section.title : `${section.title}（续）` } : {}),
         markdown,
         ...(index === pieces.length - 1 && section.url ? { url: section.url } : {}),
+        ...(index === 0 && section.extra ? { extra: section.extra } : {}),
       };
       const size = markdown.length + (piece.title?.length ?? 0);
       if (used + size > limit) push();
@@ -208,6 +202,9 @@ function buildCard(
     if (index > 0) elements.push({ tag: 'hr' });
     if (section.title) elements.push({ tag: 'markdown', content: `**${section.title}**` });
     if (section.markdown) elements.push({ tag: 'markdown', content: section.markdown });
+    if (section.extra?.mentions.length) {
+      elements.push({ tag: 'markdown', content: section.extra.mentions.map(id => `<at id=${id}></at>`).join(' ') });
+    }
     if (section.url) {
       elements.push({ tag: 'button', text: { tag: 'plain_text', content: '打开链接' }, type: 'default', url: section.url });
     }
@@ -226,95 +223,186 @@ function buildCard(
   };
 }
 
-/** 单次发送；返回飞书 code 与 retryable 判定。 */
-async function sendOnce(
-  c: FeishuAppConfig,
-  ctx: SendContext,
-  msgType: string,
-  content: string,
-): Promise<SendResult> {
-  try {
-    const token = await tenantToken(c, ctx);
-    const type = c.receiveIdType ?? 'chat_id';
-    const signal = ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000);
-    const res = await fetch(
-      `${domainOf(c)}/open-apis/im/v1/messages?receive_id_type=${encodeURIComponent(type)}`,
-      {
-        method: 'POST',
-        signal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-        body: JSON.stringify({ receive_id: c.receiveId, msg_type: msgType, content }),
-      },
-    );
-    if (!res.ok) {
-      const retryable = res.status >= 500 || res.status === 429;
-      return { ok: false, retryable, error: `HTTP ${res.status}` };
-    }
-    const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
-    if (json.code === 0) return { ok: true, providerId: json.data?.message_id ?? 'feishu-app' };
-    // token 失效类错误先清缓存，只允许重试一次换取新 token；其余按限流/权限分类。
-    if ([99991661, 99991668].includes(json.code ?? 0)) {
-      tokenCache.delete(`${domainOf(c)}|${ctx.resolveSecret(c.appIdSecret ?? 'FEISHU_APP_ID')}`);
-      return { ok: false, retryable: ctx.attempt < 2, error: `飞书凭据失效 code=${json.code}: ${json.msg ?? ''}` };
-    }
-    // 9499 限流可重试；权限被拒等不可重试
-    const retryable = json.code === 9499;
-    return { ok: false, retryable, error: `飞书返回 code=${json.code}: ${json.msg ?? ''}` };
-  } catch (err) {
-    return { ok: false, retryable: true, error: `网络错误: ${(err as Error).message}` };
-  }
+interface RichFields {
+  mentions: string[];
+  images: string[];
+  files: string[];
 }
 
-/** 批次投递：card 走卡片分片，text/post 保持单条合并语义。 */
-export async function deliverFeishuApp(
-  batch: MessageBatch,
-  config: FeishuAppConfig,
-  ctx: DeliveryContext,
-): Promise<SendResult> {
-  const sendCtx: SendContext = {
-    endpoint: ctx.endpoint,
-    deliveryId: ctx.batchId,
-    attempt: ctx.attempt,
-    idempotencyKey: ctx.batchId,
-    now: ctx.now,
-    signal: ctx.signal,
-    resolveSecret: ctx.resolveSecret,
+function richFields(value: unknown): RichFields {
+  const raw = recordOf(value);
+  if (value !== undefined && !raw) throw new Error('content.feishu 必须为对象');
+  function keys(field: keyof RichFields, pattern: RegExp): string[] {
+    const list = raw?.[field] ?? [];
+    if (!Array.isArray(list) || list.some(item => typeof item !== 'string' || !pattern.test(item))) {
+      throw new Error(`content.feishu.${field} 包含不能发送的飞书标识`);
+    }
+    return list;
+  }
+  return {
+    mentions: keys('mentions', /^(?:all|[a-zA-Z0-9_-]{1,128})$/),
+    images: keys('images', /^img_[a-zA-Z0-9_-]{1,128}$/),
+    files: keys('files', /^file_[a-zA-Z0-9_-]{1,128}$/),
   };
-
-  if ((config.msgType ?? 'text') !== 'card') {
-    return feishuAppAdapter.send(renderBatch(batch), config, sendCtx);
-  }
-
-  const { sections, severity, title } = sectionsOf(batch);
-  const limit = config.maxCardChars ?? DEFAULT_MAX_CARD_CHARS;
-  const cards = packCards(sections, limit);
-
-  let sent = 0;
-  for (const [index, cardSections] of cards.entries()) {
-    const card = buildCard(cardSections, {
-      title,
-      severity,
-      ...(cards.length > 1 ? { page: { index: index + 1, total: cards.length } } : {}),
-    });
-    const result = await sendOnce(config, sendCtx, 'interactive', JSON.stringify(card));
-    if (!result.ok) {
-      // 已经发出部分卡片后再重试会重复，明确记为不可重试。
-      if (sent > 0) {
-        return { ok: false, retryable: false, error: `第 ${index + 1}/${cards.length} 张失败（前 ${sent} 张已发送）: ${result.error}` };
-      }
-      return result;
-    }
-    sent += 1;
-  }
-  return { ok: true, providerId: `feishu-app:${cards.length}` };
 }
 
-export const feishuAppAdapter: OutboundAdapter = {
+interface Target {
+  path: string;
+  addressing: { receive_id: string } | { reply_in_thread: true };
+}
+
+interface Request {
+  path: string;
+  body: { msg_type: string; content: string; uuid: string };
+}
+
+function targetFor(c: FeishuAppConfig, ctx: DeliveryContext, content: MessageBatch['messages'][number]['content']): Target {
+  const raw = messageReply(content);
+  const policy = c.replyPolicy ?? 'thread_only';
+  const receiveType = c.receiveIdType ?? 'chat_id';
+  const prefix = '/open-apis/im/v1/messages';
+  if (raw === undefined || policy === 'disabled') {
+    if (!c.receiveId) throw new Error('消息缺少回复句柄且目标未配置 receiveId');
+    return { path: `${prefix}?receive_id_type=${receiveType}`, addressing: { receive_id: c.receiveId } };
+  }
+  const secret = ctx.resolveSecret(c.replySecretEnv ?? 'FEISHU_REPLY_SECRET') ?? '';
+  const reply = verifyFeishuReply(raw, secret);
+  if (!reply || reply.endpoint !== ctx.endpoint || reply.target.app_id !== ctx.resolveSecret(c.appIdSecret ?? 'FEISHU_APP_ID')) {
+    throw new Error('飞书回复句柄无效或与目标、应用不符');
+  }
+  if (policy === 'thread_only' && (receiveType !== 'chat_id' || c.receiveId !== reply.target.chat_id)) {
+    throw new Error('飞书回复超出目标允许的会话');
+  }
+  return { path: `${prefix}/${encodeURIComponent(reply.target.message_id)}/reply`, addressing: { reply_in_thread: true } };
+}
+
+function postContent(sections: CardSection[], title?: string): string {
+  const content = sections.flatMap(section => {
+    const lines: Record<string, string>[][] = [];
+    if (section.title) lines.push([{ tag: 'text', text: clip(section.title) }]);
+    if (section.markdown) lines.push([{ tag: 'md', text: section.markdown }]);
+    if (section.url) lines.push([{ tag: 'a', text: section.url, href: section.url }]);
+    if (section.extra?.mentions.length) lines.push(section.extra.mentions.map(user_id => ({ tag: 'at', user_id })));
+    for (const image_key of section.extra?.images ?? []) lines.push([{ tag: 'img', image_key }]);
+    return lines;
+  });
+  return JSON.stringify({ zh_cn: { ...(title ? { title: clip(title) } : {}), content } });
+}
+
+function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Request[] {
+  const groups = new Map<string, { target: Target; messages: MessageBatch['messages'] }>();
+  for (const message of batch.messages) {
+    const target = targetFor(c, ctx, message.content);
+    const group = groups.get(target.path);
+    if (group) group.messages.push(message);
+    else groups.set(target.path, { target, messages: [message] });
+  }
+  return [...groups.values()].flatMap(({ target, messages }) => {
+    const group = { ...batch, messages };
+    const { sections, severity, title } = sectionsOf(group);
+    const requests: Request[] = [];
+    const append = (msg_type: string, content: string) => {
+      const uuid = createHash('sha256').update(JSON.stringify([batch.id, target, requests.length, msg_type, content])).digest('hex').slice(0, 48);
+      const body = { ...target.addressing, msg_type, content, uuid };
+      if (Buffer.byteLength(JSON.stringify(body)) > (msg_type === 'interactive' || msg_type === 'post' ? 30_000 : 150_000)) {
+        throw new Error('飞书消息请求超出大小限制');
+      }
+      requests.push({ path: target.path, body });
+    };
+    if (c.msgType === 'card' || c.msgType === 'post') {
+      const limit = c.maxCardChars ?? DEFAULT_MAX_CARD_CHARS;
+      const parts = packCards(sections, Math.min(limit, 6000));
+      for (const [index, portion] of parts.entries()) {
+        if (c.msgType === 'card') {
+          append('interactive', JSON.stringify(buildCard(portion, {
+            title, severity,
+            ...(parts.length > 1 ? { page: { index: index + 1, total: parts.length } } : {}),
+          })));
+        } else append('post', postContent(portion, title));
+      }
+    } else {
+      const rendered = renderBatch(group);
+      const mentions = sections.flatMap(section => section.extra?.mentions ?? [])
+        .map(id => `<at user_id="${id}"></at>`).join(' ');
+      append('text', textContent({ ...rendered, body: [rendered.body, mentions].filter(Boolean).join('\n') }));
+    }
+    for (const section of sections) {
+      if (c.msgType !== 'post') {
+        for (const image_key of section.extra?.images ?? []) append('image', JSON.stringify({ image_key }));
+      }
+      for (const file_key of section.extra?.files ?? []) append('file', JSON.stringify({ file_key }));
+    }
+    return requests;
+  });
+}
+
+async function sendRequest(c: FeishuAppConfig, ctx: SendContext, request: Request): Promise<SendResult> {
+  try {
+    for (const refresh of [false, true]) {
+      const token = await tenantToken(c, ctx);
+      const timeout = AbortSignal.timeout(10_000);
+      const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+      const res = await fetch(domainOf(c) + request.path, {
+        method: 'POST', signal, redirect: 'error',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(request.body),
+      });
+      const json = res.ok || res.status === 401
+        ? await res.json().catch(() => null) as { code?: number; data?: { message_id?: string } } | null
+        : null;
+      if (res.ok && json?.code === 0) return { ok: true, providerId: json.data?.message_id };
+      if (res.status === 401 || [99991661, 99991668].includes(json?.code ?? 0)) {
+        if (refresh) return { ok: false, retryable: false, error: '飞书凭据刷新后仍被拒绝' };
+        const key = `${domainOf(c)}|${ctx.resolveSecret(c.appIdSecret ?? 'FEISHU_APP_ID')}`;
+        if (tokenCache.get(key)?.token === token) tokenCache.delete(key);
+        continue;
+      }
+      const retryable = res.status >= 500 || res.status === 429 || json?.code === 9499 || (res.ok && !json);
+      return { ok: false, retryable, error: json?.code === undefined ? `飞书 HTTP ${res.status}` : `飞书返回 code=${json.code}` };
+    }
+  } catch (err) {
+    return { ok: false, retryable: true, error: `飞书请求失败：${(err as Error).message}` };
+  }
+  return { ok: false, retryable: false, error: '飞书凭据不可用' };
+}
+
+export async function deliverFeishuApp(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Promise<SendResult> {
+  let requests: Request[];
+  try { requests = requestsFor(batch, c, ctx); }
+  catch (error) { return { ok: false, retryable: false, error: (error as Error).message }; }
+
+  const key = `batch:${batch.id}`;
+  const saved = await ctx.state?.read(key);
+  const done = new Set(Array.isArray(saved) ? saved : []);
+  const sendCtx = {
+    endpoint: ctx.endpoint, deliveryId: ctx.batchId, idempotencyKey: ctx.batchId, attempt: ctx.attempt,
+    now: ctx.now, signal: ctx.signal, resolveSecret: ctx.resolveSecret,
+  };
+  let providerId: string | undefined;
+  for (const request of requests) {
+    const { uuid } = request.body;
+    if (done.has(uuid)) continue;
+    const result = await sendRequest(c, sendCtx, request);
+    if (!result.ok) return result;
+    providerId = result.providerId;
+    done.add(uuid);
+    await ctx.state?.write(key, [...done]);
+  }
+  return { ok: true, providerId };
+}
+
+export const feishuAppDelivery: DeliveryAdapter = {
   kind: 'feishu-app',
   validateConfig(cfg) {
     const c = cfg as Partial<FeishuAppConfig> | null;
-    if (!c || typeof c.receiveId !== 'string' || !c.receiveId.trim()) {
-      return { ok: false, error: 'receiveId 必填（群用 chat_id，单聊用 open_id/email 等）' };
+    if (!c || ((!c.receiveId && c.replyPolicy !== 'dynamic') || (c.receiveId !== undefined && (typeof c.receiveId !== 'string' || !c.receiveId.trim())))) {
+      return { ok: false, error: '静态目标需要 receiveId（群用 chat_id，单聊用 open_id/email 等）' };
+    }
+    if (c.receiveIdType !== undefined && !['chat_id', 'open_id', 'user_id', 'union_id', 'email'].includes(c.receiveIdType)) {
+      return { ok: false, error: '无效的 receiveIdType' };
+    }
+    if (c.replyPolicy !== undefined && !['disabled', 'thread_only', 'dynamic'].includes(c.replyPolicy)) {
+      return { ok: false, error: 'replyPolicy 取 disabled / thread_only / dynamic' };
     }
     if (c.msgType !== undefined && !['text', 'post', 'card'].includes(c.msgType)) {
       return { ok: false, error: 'msgType 取 text / post / card' };
@@ -324,15 +412,5 @@ export const feishuAppAdapter: OutboundAdapter = {
     }
     return { ok: true };
   },
-  async send(msg: AdapterMessage, cfg: unknown, ctx: SendContext): Promise<SendResult> {
-    const c = cfg as FeishuAppConfig;
-    return sendOnce(c, ctx, c.msgType === 'post' ? 'post' : 'text', buildContent(msg, c));
-  },
-};
-
-/** 批次适配器：card 形态需要看到整批消息，不能再经过 renderBatch 压平。 */
-export const feishuAppDelivery: DeliveryAdapter = {
-  kind: 'feishu-app',
-  validateConfig: feishuAppAdapter.validateConfig,
   deliver: (batch, config, context) => deliverFeishuApp(batch, config as FeishuAppConfig, context),
 };

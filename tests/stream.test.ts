@@ -14,7 +14,7 @@ it('接收端连上才领取，替换连接后旧回执不能确认本次发送'
   const app = buildServer({ messaging: gateway.service() });
   const detach = gateway.attach(app.server);
   app.addHook('preClose', async () => { detach(); });
-  const adapters = startAdapters(kernel, 'admin', () => {}, gateway);
+  const adapters = startAdapters(kernel, 'admin', () => {}, { streams: gateway });
   const admin = <T>(operation: string, input: unknown) => kernel.call<T>(operation, 'admin', input);
   try {
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
