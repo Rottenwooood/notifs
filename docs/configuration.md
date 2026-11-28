@@ -21,6 +21,7 @@
 | kind | config | 中心执行 |
 | --- | --- | --- |
 | webhook | `{"url":"http://host/messages","headers":{}}` | POST 完整批次；2xx 接管 |
+| stream | `{}` | 在接收端主动建立的 WebSocket 上推批次并等回执 |
 | opencode | `{"url":"http://127.0.0.1:4096","session":"ses_...","headers_env":"OPENCODE_HEADERS","delivery":"steer","user_prompt":true}` | 调用 OpenCode 2.x；`user_prompt` 为 true 时走 `/prompt` 写成用户提示词，否则走 `/synthetic` 写成不可信数据块 |
 | local | `{}` 或 `{"logOnly":true}` | Linux notify-send 或日志 |
 | feishu | `{"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/..."}` | 飞书群机器人 |
@@ -33,7 +34,13 @@
 
 OpenCode session 由宿主预先创建并选择模型、权限和工作目录。`headers_env` 指向 **notifs 服务环境**中的 headers JSON（例如 Basic Authorization），不要提交凭据；也支持私有配置 `headers`。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列，等待宿主调度。adapter 用批次派生的稳定宿主消息 ID 重试，不创建新会话。`user_prompt: true` 时正文是用户提示词，入口渠道必须自带身份校验（例如飞书入站的 open_id 白名单）；不配置时仍是 `<agent-messages>` 不可信数据块。该适配器不代表其他 agent 宿主已经接通。
 
-webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}`，Idempotency-Key 为批次 ID；接收程序持久保存、去重后返回 2xx。外部 adapter 可在本机或接收方网络运行 webhook 桥接。云端中心必须能访问回调地址；没有公网地址的本机接收方需要可达网络或桥接，当前未提供反向连接代理。
+webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}`，Idempotency-Key 为批次 ID；接收程序持久保存、去重后返回 2xx。云端中心必须能访问回调地址。位于 NAT 后的接收程序可以改用 `stream` 目标。
+
+### 反向出站流
+
+接收端用 `wss://<中心>/api/streams?endpoint=<目标名>` 主动连接，生产入口需转发 WebSocket Upgrade。目标所属身份或管理身份可用 `Authorization: Bearer …` 验证；浏览器在连接后五秒内发第一个文本帧 `{"type":"auth","token":"…"}`。服务成功后发 `{"type":"ready","endpoint":"…"}`。一个目标只保留一条连接，新连接会替换旧连接。状态中的 `connected` 表示目标已挂载连接。
+
+中心送出 `{"type":"batch","id":"…","endpoint":"…","dispatchId":"…","attempt":1,"messages":[…]}`。接收程序按批次 `id` 去重，可靠接管后回复 `{"ack":"<id>","dispatchId":"<当次 dispatchId>","ok":true}`。拒绝时发 `ok:false`，可用 `retryable:false` 把批次保留为 held。超时或断连后重投保留同一批次 ID，并使用新的 `dispatchId`。离线期间继续接收发布并积攒，连接建立后恢复推送；空闲连接通过 WebSocket ping/pong 保活。凭据轮换或身份停用会断开该身份的连接。
 
 ## agent 宿主的两个边界
 

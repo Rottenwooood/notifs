@@ -1,8 +1,9 @@
 import type { EndpointSpec, MessageBatch, MessagingService } from '@notify-hub/contracts';
 import { deliverBatch } from '@notify-hub/adapters';
-import { EndpointWake, type EndpointChange } from './endpoint-wake.ts';
+import { EndpointWake, type EndpointChange, type HubChange } from './endpoint-wake.ts';
+import type { StreamGateway } from './stream-gateway.ts';
 
-type AdapterService = MessagingService & { onEndpointChange(listener: (change: EndpointChange) => void): () => void };
+type AdapterService = MessagingService & { onChange(listener: (change: HubChange) => void): () => void };
 
 interface Consumer {
   spec: EndpointSpec;
@@ -11,7 +12,7 @@ interface Consumer {
 }
 
 /** Each configured push destination consumes the same durable queue. */
-export function startAdapters(service: AdapterService, token: string, onError: (error: unknown) => void): { ready: Promise<void>; stop(): Promise<void> } {
+export function startAdapters(service: AdapterService, token: string, onError: (error: unknown) => void, streams?: StreamGateway): { ready: Promise<void>; stop(): Promise<void> } {
   const shutdown = new AbortController();
   const consumers = new Map<string, Consumer>();
   const loops = new Set<Promise<void>>();
@@ -22,17 +23,20 @@ export function startAdapters(service: AdapterService, token: string, onError: (
     let backoff = 0;
     while (!signal.aborted) {
       const version = consumer.wake.version;
-      if (consumer.spec.paused) {
+      const streaming = consumer.spec.delivery.kind === 'stream';
+      const connection = streaming ? streams?.connection(endpoint) : undefined;
+      if (consumer.spec.paused || (streaming && !connection)) {
         await consumer.wake.wait(version, signal);
         continue;
       }
+      const claimSignal = connection ? AbortSignal.any([signal, connection.signal]) : signal;
       let renew: NodeJS.Timeout | undefined;
       let lease: { id: string; lease: string } | undefined;
       try {
-        const { batch } = await service.call<{ batch: MessageBatch | null }>('delivery.claim', token, { endpoint, wait_ms: 30_000 }, signal);
+        const { batch } = await service.call<{ batch: MessageBatch | null }>('delivery.claim', token, { endpoint, wait_ms: 30_000 }, claimSignal);
         if (!batch) { backoff = 0; continue; }
         lease = { id: batch.id, lease: batch.lease };
-        if (consumer.spec.paused || signal.aborted) {
+        if (consumer.spec.paused || claimSignal.aborted || streaming !== (consumer.spec.delivery.kind === 'stream')) {
           await service.call('delivery.release', token, lease);
           continue;
         }
@@ -43,6 +47,7 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         const result = await deliverBatch(delivery.kind, batch, delivery.config, {
           endpoint, attempt: batch.attempt, now: new Date(), signal,
           resolveSecret: name => process.env[name],
+          dispatchStream: connection && (batch => connection.dispatch(batch, signal)),
         });
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);
@@ -52,6 +57,7 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         clearInterval(renew);
         if (lease) await service.call('delivery.release', token, lease).catch(() => {});
         if (signal.aborted) break;
+        if (claimSignal.aborted) continue;
         onError(err);
         backoff = Math.min(backoff ? backoff * 2 : 1_000, 60_000);
         await consumer.wake.wait(version, signal, backoff);
@@ -83,10 +89,12 @@ export function startAdapters(service: AdapterService, token: string, onError: (
   }
 
   let initialChanges: EndpointChange[] | undefined = [];
-  const unsubscribe = service.onEndpointChange(change => {
+  const unsubscribe = service.onChange(change => {
+    if (change.kind === 'identity') return;
     if (initialChanges) initialChanges.push(change);
     else apply(change);
   });
+  const unsubscribeStreams = streams?.onChange(endpoint => consumers.get(endpoint)?.wake.notify());
   const ready = service.call<EndpointSpec[]>('endpoints.list', token, {}, shutdown.signal).then(endpoints => {
     if (shutdown.signal.aborted) return;
     const initial = new Map(endpoints.map(spec => [spec.name, spec]));
@@ -99,5 +107,5 @@ export function startAdapters(service: AdapterService, token: string, onError: (
   });
   void ready.catch(err => { if (!shutdown.signal.aborted) onError(err); });
 
-  return { ready, async stop() { unsubscribe(); shutdown.abort(); await Promise.allSettled([ready, ...loops]); } };
+  return { ready, async stop() { unsubscribe(); unsubscribeStreams?.(); shutdown.abort(); await Promise.allSettled([ready, ...loops]); } };
 }

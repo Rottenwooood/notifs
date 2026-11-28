@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { MessagingError, type MessagingErrorData, type MessagingService } from '@notify-hub/contracts';
 import type { MessageLimits } from '@notify-hub/store';
-import type { EndpointChange } from './endpoint-wake.ts';
+import type { HubChange } from './endpoint-wake.ts';
 
 /** The same asynchronous boundary is used in development and the bundled distribution. */
 export class KernelHost implements MessagingService {
@@ -11,17 +11,17 @@ export class KernelHost implements MessagingService {
   private requests = new Map<number, { resolve(value: unknown): void; reject(error: unknown): void; cleanup(): void }>();
   private ready: Promise<void>;
   private closed = false;
-  private endpointListeners = new Set<(change: EndpointChange) => void>();
+  private listeners = new Set<(change: HubChange) => void>();
   constructor(options: { dbPath: string; adminToken: string; limits?: Partial<MessageLimits> }) {
     const bundled = new URL('./kernel-worker.mjs', import.meta.url);
     const shared = new URL('../kernel-worker.mjs', import.meta.url);
     const entry = existsSync(bundled) ? bundled : existsSync(shared) ? shared : new URL('./kernel-bootstrap.mjs', import.meta.url);
     this.worker = new Worker(entry, { workerData: options });
     this.ready = new Promise<void>((resolve, reject) => {
-      this.worker.on('message', (message: { ready?: boolean; id: number; result?: unknown; error?: MessagingErrorData; endpointChange?: EndpointChange; canceled?: boolean }) => {
+      this.worker.on('message', (message: { ready?: boolean; id: number; result?: unknown; error?: MessagingErrorData; change?: HubChange; canceled?: boolean }) => {
         if (message.ready) { resolve(); return; }
-        if (message.endpointChange) {
-          for (const listener of this.endpointListeners) listener(message.endpointChange);
+        if (message.change) {
+          for (const listener of this.listeners) listener(message.change);
           return;
         }
         const pending = this.requests.get(message.id);
@@ -42,9 +42,9 @@ export class KernelHost implements MessagingService {
     // Constructor startup failures are still observed by the first call or close.
     void this.ready.catch(() => {});
   }
-  onEndpointChange(listener: (change: EndpointChange) => void): () => void {
-    this.endpointListeners.add(listener);
-    return () => { this.endpointListeners.delete(listener); };
+  onChange(listener: (change: HubChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
   async call<T = unknown>(operation: string, token: string, input: unknown = {}, signal?: AbortSignal): Promise<T> {
     await this.ready;

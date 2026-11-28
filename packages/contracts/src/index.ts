@@ -135,6 +135,7 @@ export interface DeliveryContext {
   now: Date;
   signal?: AbortSignal;
   resolveSecret(name: string): string | undefined;
+  dispatchStream?: (batch: MessageBatch) => Promise<SendResult>;
 }
 export interface DeliveryAdapter {
   kind: string;

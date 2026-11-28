@@ -3,6 +3,7 @@ import type { EndpointSpec } from '@notify-hub/contracts';
 export type EndpointChange =
   | { kind: 'put'; spec: EndpointSpec }
   | { kind: 'resume' | 'remove'; endpoint: string };
+export type HubChange = EndpointChange | { kind: 'identity'; identity: string };
 
 /** Each endpoint has one consumer, so at most one wait is registered here. */
 export class EndpointWake {

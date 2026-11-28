@@ -6,6 +6,7 @@ import { controllerToken } from './credentials.ts';
 import { KernelHost } from './kernel-host.ts';
 import { listenMessagingIPC } from './ipc.ts';
 import { startAdapters } from './adapters.ts';
+import { StreamGateway } from './stream-gateway.ts';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -14,10 +15,14 @@ async function main(): Promise<void> {
   const token = controllerToken(config.configDir);
   const messaging = new KernelHost({dbPath: config.dbPath, adminToken: token});
   await messaging.call('authenticate', token);
-  const ipc = await listenMessagingIPC(config.socketPath, messaging);
-  const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'));
+  const streams = new StreamGateway(messaging);
+  const clientService = streams.service();
+  const ipc = await listenMessagingIPC(config.socketPath, clientService);
+  const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'), streams);
   await adapters.ready;
-  const app = buildServer({messaging, logLevel: config.logLevel});
+  const app = buildServer({messaging: clientService, logLevel: config.logLevel});
+  const detach = streams.attach(app.server);
+  app.addHook('preClose', async () => { detach(); });
   await app.listen({host: config.host, port: config.port});
   logger.info({address: app.server.address(), socket: config.socketPath}, 'notifs started');
   let cleanup: NodeJS.Timeout | undefined;

@@ -7,6 +7,7 @@ import { feishuAdapter } from './feishu.ts';
 import { feishuAppAdapter, feishuAppDelivery } from './feishu-app.ts';
 import { webhookAdapter } from './webhook.ts';
 import { opencodeAdapter } from './opencode.ts';
+import { streamAdapter } from './stream.ts';
 import { renderBatch } from './render.ts';
 
 export { localAdapter, type LocalConfig } from './local.ts';
@@ -47,6 +48,7 @@ const REGISTRY = new Map<string, DeliveryAdapter>([
   [feishuAppDelivery.kind, feishuAppDelivery],
   [webhookAdapter.kind, webhookAdapter],
   [opencodeAdapter.kind, opencodeAdapter],
+  [streamAdapter.kind, streamAdapter],
 ]);
 
 export function getAdapter(kind: string): DeliveryAdapter | undefined {
