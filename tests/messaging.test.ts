@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessagingKernel } from '../packages/core/src/kernel.ts';
-import type { MessageBatch, PublishResult } from '@notify-hub/contracts';
+import type { MessageBatch, PublishResult, TopologyBlueprint, TopologyResult } from '@notify-hub/contracts';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const fn of cleanup.splice(0).reverse()) fn(); });
@@ -22,6 +22,60 @@ function setup(limits = {}) {
 }
 
 describe('统一消息内核', () => {
+  it('拓扑预演和实际应用使用同一校验，原子创建并可幂等重跑', () => {
+    const f = setup();
+    const blueprint = {
+      version: 1, vars: ['ENV'],
+      identities: [{ name: 'new-sender' }],
+      endpoints: [{ name: '${ENV}/agent', owner: 'new-sender', delivery: { kind: 'stream' } }],
+      subscriptions: [{ name: 'jobs', endpoint: '${ENV}/agent', source: 'new-sender' }],
+    };
+    const options = { blueprint, variables: { ENV: 'qa' }, return_credentials: true };
+    const dry = f.admin('topology.apply', { ...options, dry_run: true });
+    expect(dry).toMatchObject({ created_identities: ['new-sender'], updated_endpoints: ['qa/agent'] });
+    expect(dry).not.toHaveProperty('credentials');
+    expect(f.admin('endpoints.list')).toEqual([]);
+    expect(f.kernel.storage.identityByName('new-sender')).toBeUndefined();
+    const applied = f.admin('topology.apply', options) as TopologyResult;
+    expect(applied).toMatchObject({ created_identities: ['new-sender'], updated_subscriptions: ['jobs'] });
+    const token = applied.credentials![0]!.token;
+    expect(f.kernel.execute('authenticate', token)).toEqual({ identity: 'new-sender', manager: false });
+    expect(f.admin('topology.apply', options)).toMatchObject({ credentials: [], updated_endpoints: [], updated_subscriptions: [] });
+    expect(f.kernel.execute('authenticate', token)).toHaveProperty('identity', 'new-sender');
+    expect(() => f.kernel.execute('topology.export', token)).toThrow('管理凭据');
+  });
+
+  it('拓扑应用失败后回滚之前的创建和清理，仍保留排队消息', () => {
+    const f = setup();
+    f.endpoint('alice', { name: 'qa/alice' }); f.subscribe('old', 'qa/alice');
+    f.publish('queued');
+    const blueprint = { version: 1, identities: [{ name: 'temporary' }] };
+    expect(() => f.admin('topology.apply', { blueprint, prune_prefix: 'qa/' })).toThrow('未接管');
+    expect(f.kernel.storage.identityByName('temporary')).toBeUndefined();
+    expect(f.admin('subscriptions.list')).toMatchObject([{ name: 'old', endpoint: 'qa/alice' }]);
+    expect(() => f.admin('topology.apply', { blueprint: { ...blueprint, subscriptions: [{ name: 'bad', endpoint: 'missing' }] } })).toThrow('接收目标不存在');
+    expect(f.kernel.storage.identityByName('temporary')).toBeUndefined();
+    expect(f.publish('still routed').recipients).toEqual(['qa/alice']);
+  });
+
+  it('拓扑按前缀导出，内联凭据和非可移植字段由变量表示', () => {
+    const f = setup(); f.endpoint('bob');
+    const url = 'https://secret.invalid/private-key';
+    const headers = { Authorization: 'Bearer very-private' };
+    f.endpoint('alice', { name: 'qa/hook', delivery: {kind:'webhook', config: {url, headers}} });
+    f.subscribe('incoming', 'qa/hook', { source: 'sender' });
+    const exported = f.admin('topology.export', { prefix: 'qa/' }) as TopologyBlueprint;
+    expect(exported.identities.map(identity => identity.name)).toEqual(['alice', 'sender']);
+    expect(exported.endpoints.map(endpoint => endpoint.name)).toEqual(['qa/hook']);
+    expect(exported.vars).toHaveLength(2);
+    expect(JSON.stringify(exported)).not.toContain(url);
+    expect(JSON.stringify(exported)).not.toContain(headers.Authorization);
+    const config = exported.endpoints[0]!.delivery.config;
+    const name = (key: string) => (config[key] as string).slice(2, -1);
+    expect(() => f.admin('topology.apply', { blueprint: exported })).toThrow('未赋值');
+    expect(f.admin('topology.apply', { blueprint: exported, variables: { [name('url')]: url, [name('headers')]: headers } }))
+      .toMatchObject({ updated_endpoints: [] });
+  });
   it('状态和配置列表按身份可见，停用身份不能查看', () => {
     const f = setup(); f.endpoint('alice'); f.endpoint('bob');
     const all = [{ field: 'classification', op: 'exists', value: true }];

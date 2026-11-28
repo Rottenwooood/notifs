@@ -7,8 +7,9 @@
   "dependencies": {
     "@notify-hub/contracts": "workspace:*",
     "@notify-hub/core": "workspace:*",
+    "@notify-hub/mcp": "workspace:*",
     "@notify-hub/server": "workspace:*",
     "@notify-hub/store": "workspace:*",
-    "@notify-hub/mcp": "workspace:*"
+    "yaml": "^2.9.1"
   }
 }

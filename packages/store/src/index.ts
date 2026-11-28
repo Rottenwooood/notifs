@@ -96,6 +96,21 @@ export class MessageStore {
     return s;
   }
   private transaction<T>(fn: () => T): T { return this.db.transaction(fn).immediate(); }
+  changeTopology<T>(apply: () => T, dryRun: boolean): T {
+    // Execute identical validation and writes for preview; abort the outer transaction to preview.
+    const rollback = new Error('topology preview rollback');
+    let result!: T;
+    try {
+      return this.transaction(() => {
+        result = apply();
+        if (dryRun) throw rollback;
+        return result;
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+      return result;
+    }
+  }
   close(): void { this.db.close(); }
   endpoint(name: string): { owner_id: string; spec: EndpointSpec; next_send_at: number } {
     const row = this.sql('SELECT owner_id,spec,next_send_at FROM endpoints WHERE name=? AND removed=0').get(name) as { owner_id: string; spec: string; next_send_at: number } | undefined;

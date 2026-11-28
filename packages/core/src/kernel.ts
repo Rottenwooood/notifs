@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
   MessagingError, OperationSchemas, type EndpointSpec, type Json, type MessageInput,
-  type PublishOptions, type SubscriptionSpec,
+  type PublishOptions, type SubscriptionSpec, type TopologyApplyInput,
 } from '@notify-hub/contracts';
 import { MessageStore, sha256, type MessageLimits, type Identity } from '@notify-hub/store';
-import { validateDelivery } from '@notify-hub/adapters';
 import { MessageRouter } from './router.ts';
+import { applyTopology, exportTopology, validateEndpoint, validateSubscription } from './topology.ts';
 
 const SCOPED_READS = new Set(['status', 'endpoints.list', 'subscriptions.list']);
 
@@ -54,8 +54,7 @@ export class MessagingKernel {
       case 'identities.enable': this.storage.enableIdentity(input.name as string, input.enabled as boolean); return { updated: true };
       case 'endpoints.put': {
         const spec = parsed.data as EndpointSpec;
-        const validation = validateDelivery(spec.delivery.kind, spec.delivery.config);
-        if (!validation.ok) throw new MessagingError('invalid_delivery', validation.error);
+        validateEndpoint(spec);
         this.storage.putEndpoint(spec); this.reload(); return spec;
       }
       case 'endpoints.list': return actor.admin ? this.storage.endpoints() : this.storage.endpoints(actor.source.id)
@@ -64,11 +63,7 @@ export class MessagingKernel {
       case 'endpoints.remove': this.storage.removeEndpoint(input.endpoint as string, input.force === true); this.reload(); return { removed: true };
       case 'subscriptions.put': {
         const spec = parsed.data as SubscriptionSpec;
-        for (const p of spec.all) {
-          if (p.op === 'exists' && typeof p.value !== 'boolean') throw new MessagingError('invalid_input', 'exists 条件要求布尔值');
-          if (p.op === 'in' && !Array.isArray(p.value)) throw new MessagingError('invalid_input', 'in 条件要求数组');
-          if (['gt', 'lt'].includes(p.op) && typeof p.value !== 'number') throw new MessagingError('invalid_input', '数值比较要求数字');
-        }
+        validateSubscription(spec);
         this.storage.putSubscription(spec); this.reload(); return spec;
       }
       case 'subscriptions.list': {
@@ -78,6 +73,12 @@ export class MessagingKernel {
         return specs.flatMap(spec => owned.has(spec.endpoint) ? [spec] : spec.source === actor.source.name ? [{ ...spec, all: [] }] : []);
       }
       case 'subscriptions.remove': this.storage.removeSubscription(input.name as string); this.reload(); return { removed: true };
+      case 'topology.export': return exportTopology(this.storage, input.prefix as string | undefined);
+      case 'topology.apply': {
+        const result = applyTopology(this.storage, parsed.data as TopologyApplyInput);
+        if (!result.dry_run) this.reload();
+        return result;
+      }
       case 'maintenance.prune': return this.storage.prune(input.before as number, input.limit as number);
       case 'publish': {
         const message = input.message as MessageInput;

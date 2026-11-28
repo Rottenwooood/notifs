@@ -5,7 +5,7 @@
 固定验收客户端：OpenCode Go `opencode-go/deepseek-v4.1-flash`。不能因不可用而静默换模型。
 
 ```sh
-opencode run --standalone --auto --agent Full-Auto \
+opencode run --standalone --auto \
   --model opencode-go/deepseek-v4.1-flash --format json \
   --title 'notifs 阶段外部验收' '<当前阶段的验收任务>'
 ```
@@ -22,6 +22,9 @@ opencode run --standalone --auto --agent Full-Auto \
 保存 provider/model、OpenCode 会话 ID、对应提交、实际命令或 MCP 工具名、关键结果、发现的缺陷和复验。提交证据前检查不含 token；完整原始会话留在本机私有目录，不能直接提交。未完成的步骤标为未验证，不写“全部通过”。
 
 ## 当前实现
+
+- [S14 权限与状态](../../stages/S14.md)、[S15 回复句柄](../../stages/S15.md)、[S16 反向出站流](../../stages/S16.md)
+- [S18 飞书出站](../../stages/S18.md)、[S19 OpenCode 会话路由](../../stages/S19.md)、[S20 Codex 适配器](../../stages/S20.md)、[S21 拓扑蓝图](../../stages/S21.md)
 
 - [阶段 8：中心迁到 relay，保留出站，关闭返程](stage-8.md)
 - [阶段 7：v0.2.0 发布与生产切换](stage-7.md)

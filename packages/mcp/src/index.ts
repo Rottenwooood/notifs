@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { EndpointSchema, JsonValueSchema, SubscriptionSchema } from '@notify-hub/contracts';
+import { EndpointSchema, JsonValueSchema, OperationSchemas, SubscriptionSchema } from '@notify-hub/contracts';
 import { MessageClient } from '../../core/src/client.ts';
 
 export async function startMcp(options: {baseUrl: string; token: string; socketPath?: string}): Promise<void> {
@@ -35,6 +35,8 @@ export async function startMcp(options: {baseUrl: string; token: string; socketP
     server.registerTool('remove_endpoint', {description:'移除已排空的目标；force 同时解除关联订阅。',inputSchema:{endpoint:z.string(),force:z.boolean().optional()}}, input=>run('endpoints.remove',input));
     server.registerTool('set_subscription', {description:'设置谁订阅什么：endpoint 是目标名，source/type 可通配，all 筛选 content。',inputSchema:SubscriptionSchema.shape}, input=>run('subscriptions.put',input));
     server.registerTool('remove_subscription', {description:'删除订阅，不丢弃已经排队的消息。',inputSchema:{name:z.string()}}, input=>run('subscriptions.remove',input));
+    server.registerTool('export_topology', {description:'导出可迁移拓扑，配置凭据以变量表示。',inputSchema:OperationSchemas['topology.export'].shape}, input=>run('topology.export',input));
+    server.registerTool('apply_topology', {description:'预演或原子应用拓扑；dry_run 为 true 时只返回计划。',inputSchema:OperationSchemas['topology.apply'].omit({ return_credentials: true }).shape}, input=>run('topology.apply',input));
   }
   server.server.onclose=()=>client.close();
   await server.connect(new StdioServerTransport());

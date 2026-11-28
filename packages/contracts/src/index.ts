@@ -54,6 +54,26 @@ export const SubscriptionSchema = z.object({
   enabled: z.boolean().default(true),
 }).strict();
 export type SubscriptionSpec = z.infer<typeof SubscriptionSchema>;
+const identityInput = z.object({ name, manager: z.boolean().default(false) }).strict();
+const variableName = z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/);
+const topologyPrefix = z.string().min(1).max(128);
+export const TopologyBlueprintSchema = z.object({
+  version: z.literal(1),
+  vars: z.array(variableName).default([]),
+  identities: z.array(identityInput).default([]),
+  endpoints: z.array(EndpointSchema).default([]),
+  subscriptions: z.array(SubscriptionSchema).default([]),
+}).strict();
+export type TopologyBlueprint = z.infer<typeof TopologyBlueprintSchema>;
+export interface TopologyResult {
+  dry_run: boolean;
+  created_identities: string[];
+  updated_endpoints: string[];
+  updated_subscriptions: string[];
+  removed_endpoints: string[];
+  removed_subscriptions: string[];
+  credentials?: { name: string; token: string }[];
+}
 export interface IncomingMessage extends MessageInput {
   id: string;
   source: string;
@@ -91,7 +111,7 @@ export const OperationSchemas = {
   'delivery.release': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.fail': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   inspect: z.object({ id: z.string().uuid() }).strict(),
-  'identities.create': z.object({ name, manager: z.boolean().default(false) }).strict(),
+  'identities.create': identityInput,
   'identities.list': empty,
   'identities.rotate': z.object({ name }).strict(),
   'identities.enable': z.object({ name, enabled: z.boolean() }).strict(),
@@ -102,12 +122,22 @@ export const OperationSchemas = {
   'subscriptions.put': SubscriptionSchema,
   'subscriptions.list': empty,
   'subscriptions.remove': z.object({ name }).strict(),
+  'topology.export': z.object({ prefix: topologyPrefix.optional() }).strict(),
+  'topology.apply': z.object({
+    blueprint: JsonValueSchema,
+    variables: z.record(JsonValueSchema).default({}),
+    dry_run: z.boolean().default(false),
+    prune_prefix: topologyPrefix.optional(),
+    return_credentials: z.boolean().default(false),
+  }).strict(),
   'maintenance.prune': z.object({
     before: z.number().int().nonnegative(),
     limit: z.number().int().min(1).max(10_000).default(1000),
   }).strict(),
   status: empty,
 } as const;
+
+export type TopologyApplyInput = z.infer<typeof OperationSchemas['topology.apply']>;
 
 /** Adapter rendering is private to human-facing destinations, not a message envelope. */
 export interface AdapterMessage {

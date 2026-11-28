@@ -28,6 +28,7 @@ token 用 `{file:...}` 注入，不提交到 Git。`opencode mcp list` 检查连
 | 身份 | create_identity、list_identities、rotate_identity、set_identity_enabled |
 | 目标 | set_endpoint、resume_endpoint、remove_endpoint |
 | 订阅 | set_subscription、remove_subscription |
+| 拓扑 | export_topology、apply_topology |
 
 普通身份也可调用 `status`、`list_endpoints` 和 `list_subscriptions`，结果按身份限定范围。
 
@@ -39,4 +40,4 @@ token 用 `{file:...}` 注入，不提交到 Git。`opencode mcp list` 检查连
 
 再调用 set_subscription `{"name":"jobs","endpoint":"worker-session","source":"operator","type":"job"}`。operator 经 send 发布后，中心直接调用配置的宿主接口，不要求 worker 调用工具领取。宿主 session、模型和权限由使用方创建与选择。
 
-**MCP 工具连接本身不能保证模型获得新上下文。** 接收必须配置实际 adapter；当前 OpenCode adapter 使用 2.x 的持久输入接口。其他宿主需要自己的接入，见[配置](configuration.md)。CLI 与 MCP 修改同一套配置，无专属主 agent 角色。
+Agent 的接收目标配置 OpenCode 或 Codex 等宿主适配器，具体入口见[配置](configuration.md)。CLI 与 MCP 修改同一套配置。

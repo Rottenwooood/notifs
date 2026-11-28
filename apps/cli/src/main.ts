@@ -11,7 +11,7 @@ import { MESSAGE_HELP, runMessagingCLI } from './commands.ts';
 import { installService, uninstallService } from './service.ts';
 
 // 无值开关：出现即为 true，不能吃掉后面的位置参数。
-const BOOLEAN_FLAGS = new Set(['help','manager','print','force']);
+const BOOLEAN_FLAGS = new Set(['help','manager','print','force','dry-run']);
 
 async function main() {
   const positional: string[] = [];
@@ -22,7 +22,8 @@ async function main() {
     if (!arg.startsWith('--')) positional.push(arg);
     else {const key=arg.slice(2); if (BOOLEAN_FLAGS.has(key)) flags[key]=true; else if(argv[i+1] && !argv[i+1]!.startsWith('--')) flags[key]=argv[++i]!;else flags[key]=true;}
   }
-  const allowed = new Set(['help','manager','config','type','content','to','id','token','socket','server','print','force','name']);
+  const allowed = new Set(['help','manager','config','type','content','to','id','token','socket','server','print','force','name',
+    'format','prefix','vars-file','dry-run','prune-prefix','tokens-file']);
   for (const key of Object.keys(flags)) if (!allowed.has(key)) throw new Error(`未知选项 --${key}`);
   const cmd = positional[0];
   if (!cmd || cmd === 'help' || flags.help) {console.log(MESSAGE_HELP); return;}
@@ -84,7 +85,6 @@ async function main() {
     }
     throw new Error('service 只支持 install 或 uninstall');
   }
-  if (!['identity','endpoint','subscription','message'].includes(cmd)) throw new Error('未知命令；运行 notifs help');
-  await runMessagingCLI(positional,flags,config,clientToken(config.configDir));
+  if (!await runMessagingCLI(positional,flags,config,clientToken(config.configDir))) throw new Error('未知命令；运行 notifs help');
 }
 main().catch(err=>{console.error(err instanceof Error ? err.message : String(err));process.exitCode=1;});

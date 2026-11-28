@@ -91,11 +91,27 @@ adapter 决定最终表现：程序保留 JSON，agent 转为宿主输入，通�
 
 `to` 只缩小匹配范围：MCP 用 `to` 参数，CLI 用 `--to a,b`，HTTP 用 `X-Notifs-To: a,b` 请求头，不能放进消息正文。同目标多条规则命中只投一份。订阅变更影响未来消息，已接受消息保留原目标。目标可设置 `max_wait_ms`、`min_interval_ms`、`max_messages`、`max_bytes`；`paused:true` 保留排队项并暂停交付。适配器返回不可重试错误（配置错、凭据被拒、4xx）时批次立即 held，不再消耗重试次数；可重试错误按指数退避重试（1 秒起、上限 60 秒），默认最多 20 次后 held。CLI `endpoint resume` 或 MCP `resume_endpoint` 恢复。确认仅表示适配器/宿主接管，不表示任务完成。
 
-## 服务
+## 状态与目标移除
 
 `message status`、`endpoint list` 和 `subscription list` 支持普通身份。普通身份只看到自身目标及对应队列，投递配置隐藏；订阅列表还显示明确指定该身份为来源的规则，隐藏其他目标的内容条件。管理身份可看全局状态。配置变更会唤醒对应目标的投递循环。
 
 管理身份可用 `endpoint rm <name>` 删除已排空的目标。`--force` 同时解除关联订阅；待投递、租用中或 held 的消息仍须先处理。删除后保留历史交付记录，同名目标只能由原所属身份恢复。
+
+## 拓扑蓝图
+
+管理身份可导出、预演和应用同一份 JSON 或 YAML 蓝图。
+
+```sh
+notifs topology export --prefix qa/ --format yaml > qa.yaml
+notifs topology apply qa.yaml --vars-file qa-vars.yaml --dry-run
+notifs topology apply qa.yaml --vars-file qa-vars.yaml --tokens-file qa-tokens.json
+```
+
+蓝图 `version: 1`，包含 `identities`、`endpoints`、`subscriptions` 和需要补值的 `vars`。前缀导出包含匹配目标、其订阅、所属和明确指定为来源的身份。导出保留服务环境变量名，内联凭据和需要重新设置的地址等配置用 `${变量名}` 表示。变量文件用同名键赋值，可替换整个字段或插入字符串。蓝图不带历史消息、身份凭据或宿主会话映射。
+
+应用在一个事务内校验并写入，重复应用相同内容不会修改已有身份或轮换 token。新身份的凭据可写入一个新建的 0600 文件；也可事后用 `identity rotate` 获取。需清理时显式加 `--prune-prefix <目标前缀>`，只移除该范围内未列在蓝图的订阅与已排空目标。有目标尚未接管消息时整个变更回滚。HTTP 使用 `POST /api/topology/export` 和 `POST /api/topology/apply`；IPC 和 MCP 共用同一操作。
+
+## 运行配置
 
 `NOTIFS_DATA_DIR`、`NOTIFS_CONFIG_DIR`、`NOTIFS_DB`、`NOTIFS_HOST`、`NOTIFS_PORT`、`NOTIFS_BASE_URL`、`NOTIFS_SOCKET`、`NOTIFS_LOG_LEVEL`（默认 `info`）。默认 `127.0.0.1:7710`；数据目录 `hub.db` 与 `notifs.sock`。远程服务需配置可达地址，生产公网访问应使用 HTTPS 入口。
 

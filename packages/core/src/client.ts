@@ -12,6 +12,7 @@ const routes: Record<string, [string, string]> = {
   'endpoints.put': ['PUT', '/api/endpoints'], 'endpoints.list': ['GET', '/api/endpoints'],
   'endpoints.resume': ['POST', '/api/endpoints/resume'],
   'subscriptions.put': ['PUT', '/api/subscriptions'], 'subscriptions.list': ['GET', '/api/subscriptions'],
+  'topology.export': ['POST', '/api/topology/export'], 'topology.apply': ['POST', '/api/topology/apply'],
   'maintenance.prune': ['POST', '/api/maintenance/prune'],
   status: ['GET', '/api/status'],
 };

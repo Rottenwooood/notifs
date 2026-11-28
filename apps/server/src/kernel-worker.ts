@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { MessagingError, type EndpointSpec, type KernelCall } from '@notify-hub/contracts';
+import { MessagingError, type EndpointSpec, type KernelCall, type TopologyResult } from '@notify-hub/contracts';
 import type { MessageLimits } from '@notify-hub/store';
 import { MessagingKernel } from '../../../packages/core/src/kernel.ts';
 import type { HubChange } from './endpoint-wake.ts';
@@ -68,8 +68,22 @@ port.on('message', (request: Request & { cancel?: number; close?: boolean }) => 
       change = { kind: 'identity', identity: (request.input as { name: string }).name };
     }
     if (change) port.postMessage({ change });
+    let topologyTargets: string[] | undefined;
+    if (request.operation === 'topology.apply') {
+      const topology = result as TopologyResult;
+      if (!topology.dry_run) {
+        const changed = new Set(topology.updated_endpoints);
+        if (changed.size) {
+          const specs = kernel.execute('endpoints.list', adminToken) as EndpointSpec[];
+          for (const spec of specs) if (changed.has(spec.name)) port.postMessage({ change: { kind: 'put', spec } });
+        }
+        for (const endpoint of topology.removed_endpoints) port.postMessage({ change: { kind: 'remove', endpoint } });
+        topologyTargets = [...changed, ...topology.removed_endpoints];
+      }
+    }
     port.postMessage({ id: request.id, result });
     if (request.operation === 'publish') wake((result as { recipients: string[] }).recipients);
+    else if (topologyTargets?.length) wake(topologyTargets);
     else if (change && change.kind !== 'identity') wake([change.kind === 'put' ? change.spec.name : change.endpoint]);
     else if (request.operation === 'delivery.ack' || request.operation === 'delivery.renew' || request.operation === 'identities.enable') wake();
   } catch (cause) { error(request.id, cause); }
