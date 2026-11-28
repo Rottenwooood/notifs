@@ -49,11 +49,11 @@ describe('OpenCode agent adapter', () => {
     expect(validateOpenCode({ url: 'http://x', session: 'ses_a', delivery: 'now' }).ok).toBe(false);
   });
 
-  it('retries 5xx but treats an idempotent 409 as accepted', async () => {
+  it('retries 5xx and does not acknowledge an unexplained 409', async () => {
     mockFetch(503);
     expect(await deliverOpenCode(batch, { url: 'http://x', session: 'ses_a' })).toMatchObject({ retryable: true });
     mockFetch(409);
-    expect((await deliverOpenCode(batch, { url: 'http://x', session: 'ses_a' })).ok).toBe(true);
+    expect(await deliverOpenCode(batch, { url: 'http://x', session: 'ses_a' })).toMatchObject({ ok: false, retryable: true });
   });
 });
 
@@ -64,7 +64,7 @@ describe('OpenCode user_prompt 选项', () => {
     expect(result.ok).toBe(true);
     expect(calls[0]!.url).toBe('http://x/api/session/ses_a/prompt');
     const body = JSON.parse(calls[0]!.init.body as string);
-    expect(body.text).toBe('先读大纲\n\n完成');
+    expect(body.text).toMatch(/先读大纲\n\[notifs\].*last-order.*\n\n完成\n\[notifs\].*worker/);
     expect(body.text.includes('<agent-messages>')).toBe(false);
     expect(body.description).toBeUndefined();
     expect(body.metadata.notifs.trust).toBe('user-prompt');

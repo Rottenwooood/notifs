@@ -9,6 +9,7 @@ import type {
 } from '@notify-hub/contracts';
 import { clip, renderBatch, renderMessage } from './render.ts';
 import { messageReply, verifyFeishuReply } from './reply.ts';
+import { openBatchState } from './batch-state.ts';
 
 /**
  * 飞书**应用机器人**（开放平台应用，非群自定义机器人）。
@@ -371,9 +372,7 @@ export async function deliverFeishuApp(batch: MessageBatch, c: FeishuAppConfig, 
   try { requests = requestsFor(batch, c, ctx); }
   catch (error) { return { ok: false, retryable: false, error: (error as Error).message }; }
 
-  const key = `batch:${batch.id}`;
-  const saved = await ctx.state?.read(key);
-  const done = new Set(Array.isArray(saved) ? saved : []);
+  const progress = await openBatchState(ctx.state, batch.id);
   const sendCtx = {
     endpoint: ctx.endpoint, deliveryId: ctx.batchId, idempotencyKey: ctx.batchId, attempt: ctx.attempt,
     now: ctx.now, signal: ctx.signal, resolveSecret: ctx.resolveSecret,
@@ -381,12 +380,11 @@ export async function deliverFeishuApp(batch: MessageBatch, c: FeishuAppConfig, 
   let providerId: string | undefined;
   for (const request of requests) {
     const { uuid } = request.body;
-    if (done.has(uuid)) continue;
+    if (await progress.read(uuid) === true) continue;
     const result = await sendRequest(c, sendCtx, request);
     if (!result.ok) return result;
     providerId = result.providerId;
-    done.add(uuid);
-    await ctx.state?.write(key, [...done]);
+    await progress.write(uuid, true);
   }
   return { ok: true, providerId };
 }
