@@ -4,10 +4,13 @@ import { closeCodexHost, deliverBatch } from '@notify-hub/adapters';
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 }));
+import { CodexRpcError } from '../packages/adapters/src/codex-client.ts';
 
 const rpc = vi.hoisted(() => vi.fn<(method: string, params: Record<string, unknown>) => Promise<unknown>>());
 vi.mock('../packages/adapters/src/codex-client.ts', () => ({
-  CodexRpcError: class extends Error {},
+  CodexRpcError: class extends Error {
+    constructor(readonly code: number, message: string) { super(message); }
+  },
   CodexClient: class {
     loaded = new Set<string>();
     activeTurns = new Map<string, string>();
@@ -23,7 +26,7 @@ it('排队的可信消息等待超过十五分钟仍在同一次投递中', asyn
   let active = true;
   rpc.mockImplementation(async method => {
     if (method === 'thread/resume') return { thread: { id: 'thread-id', turns: [{ id: 'running', status: 'inProgress' }] } };
-    if (method === 'thread/read') return { thread: { status: { type: active ? 'active' : 'idle' } } };
+    if (method === 'thread/read') return { thread: { status: { type: active ? 'active' : 'idle' }, turns: active ? [{ id: 'running', status: 'inProgress' }] : [] } };
     if (method === 'turn/start') return { turn: { id: 'next-turn' } };
     throw new Error(method);
   });
@@ -39,6 +42,43 @@ it('排队的可信消息等待超过十五分钟仍在同一次投递中', asyn
   await vi.advanceTimersByTimeAsync(5000);
   await expect(delivery).resolves.toMatchObject({ ok: true });
   expect((rpc.mock.lastCall?.[1].input as { text: string }[])[0]?.text.startsWith('/command do work')).toBe(true);
+});
+
+it.each([false, true])('Codex 碰到并发轮次后仍排队（user_prompt=%s）', async user_prompt => {
+  vi.useFakeTimers();
+  let active = false;
+  let starts = 0;
+  rpc.mockImplementation(async method => {
+    if (method === 'thread/resume' || method === 'thread/read') {
+      return { thread: { id: 'thread-id', turns: active ? [{ id: 'external', status: 'inProgress' }] : [] } };
+    }
+    if (method !== 'turn/start') throw new Error(method);
+    if (++starts === 1) { active = true; throw new CodexRpcError(-32600, 'active turn'); }
+    return { turn: { id: 'new-turn' } };
+  });
+  const batch: MessageBatch = { id: 'race', endpoint: 'codex', lease: '', lease_until: 0, attempt: 1, messages: [] };
+  const delivery = deliverBatch('codex', batch, { thread: 'thread-id', user_prompt, delivery: 'queue' }, {
+    endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex',
+  });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(starts).toBe(1);
+  active = false;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await delivery).toMatchObject({ ok: true });
+  expect(starts).toBe(2);
+  expect(rpc.mock.calls.some(([method]) => method === 'turn/steer')).toBe(false);
+});
+
+it('没有活跃轮次的 busy 交回投递循环退避', async () => {
+  rpc.mockImplementation(async method => {
+    if (method === 'turn/start') throw new CodexRpcError(-32600, 'business busy');
+    return { thread: { id: 'thread-id', turns: [] } };
+  });
+  const batch: MessageBatch = { id: 'busy-error', endpoint: 'codex', lease: '', lease_until: 0, attempt: 1, messages: [] };
+  expect(await deliverBatch('codex', batch, { thread: 'thread-id' }, {
+    endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex',
+  })).toMatchObject({ ok: false, retryable: true, error: expect.stringContaining('business busy') });
+  expect(rpc.mock.calls.map(([method]) => method)).toEqual(['thread/resume', 'turn/start', 'thread/read']);
 });
 
 it('Codex 创建的线程先落盘命名，映射写入失败后按名字恢复并只接管一次', async () => {

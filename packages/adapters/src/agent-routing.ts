@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AdapterState, ReplyHandle, MessageBatch, DeliveryContext, SendResult } from '@notify-hub/contracts';
-import { messageReply, verifyReply } from './reply.ts';
+import { messageReply, resolveReplySecret, verifyReply } from './reply.ts';
 import { openBatchState } from './batch-state.ts';
 
 export const SESSION_MODES = ['fixed', 'thread', 'chat', 'batch'] as const;
@@ -93,7 +93,9 @@ export async function deliverAgentBatch(
 ): Promise<SendResult> {
   try {
     if (mode !== 'fixed' && !ctx.state) throw new AgentDeliveryError('动态会话需要持久化适配器状态');
-    const groups = await groupBatch(batch, mode, ctx, ctx.resolveSecret(secretEnv ?? 'NOTIFS_REPLY_SECRET') ?? '');
+    const secret = mode === 'thread' || mode === 'chat' ? resolveReplySecret(ctx.resolveSecret, secretEnv) : undefined;
+    if ((mode === 'thread' || mode === 'chat') && !secret) throw new AgentDeliveryError('按回复分流需要配置 ' + (secretEnv ?? 'NOTIFS_REPLY_SECRET'));
+    const groups = await groupBatch(batch, mode, ctx, secret ?? '');
     const progress = await openBatchState(ctx.state, batch.id);
     let providerId: string | undefined;
     for (const group of groups) {

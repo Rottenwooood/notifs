@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as lark from '@larksuiteoapi/node-sdk';
-import { feishuMessageFromEvent, startFeishuInbound } from '@notify-hub/adapters';
+import { feishuMessageFromEvent, resolveReplySecret, startFeishuInbound } from '@notify-hub/adapters';
 import { MessageClient } from '@notify-hub/core';
 import { acquireInstanceLock } from './lock.ts';
 
@@ -12,9 +12,9 @@ const appId = process.env.FEISHU_APP_ID;
 const appSecret = process.env.FEISHU_APP_SECRET;
 const verificationToken = process.env.FEISHU_VERIFICATION_TOKEN;
 const replyEndpoint = process.env.FEISHU_REPLY_ENDPOINT;
-const replySecret = process.env.FEISHU_REPLY_SECRET;
+const replySecret = resolveReplySecret(name => process.env[name]);
 if ((replyEndpoint || replySecret) && (!replyEndpoint || !replySecret || !appId || Buffer.byteLength(replySecret) < 32)) {
-  throw new Error('回复句柄需要 FEISHU_REPLY_ENDPOINT、FEISHU_APP_ID 和至少 32 字节的 FEISHU_REPLY_SECRET');
+  throw new Error('回复句柄需要 FEISHU_REPLY_ENDPOINT、FEISHU_APP_ID 和至少 32 字节的 NOTIFS_REPLY_SECRET');
 }
 const replyIssuer = appId && replyEndpoint && replySecret ? { appId, endpoint: replyEndpoint, secret: replySecret } : undefined;
 const onlyRelevant = process.env.FEISHU_ONLY_RELEVANT !== 'false';

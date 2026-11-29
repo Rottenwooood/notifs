@@ -22,6 +22,11 @@ export function verifySignedReply(value: unknown, secret: string): ReplyHandle |
   return parsed.data;
 }
 const decoders = new Set<(value: unknown, secret: string) => ReplyHandle | null>();
+export function resolveReplySecret(resolve: (name: string) => string | undefined, name?: string): string | undefined {
+  return name === undefined || name === 'NOTIFS_REPLY_SECRET'
+    ? resolve('NOTIFS_REPLY_SECRET') ?? resolve('FEISHU_REPLY_SECRET')
+    : resolve(name);
+}
 export function registerReplyDecoder(decoder: (value: unknown, secret: string) => ReplyHandle | null): void {
   decoders.add(decoder);
 }

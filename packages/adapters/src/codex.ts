@@ -78,6 +78,14 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
       async send(threadId, group, groupKey, progress) {
         const marker = 'notifs:' + createHash('sha256').update(JSON.stringify([batch.id, groupKey])).digest('hex');
         const started = `submitted:${marker}`;
+        const refresh = async () => {
+          const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+          const running = thread.turns?.find(turn => turn.status === 'inProgress');
+          if (running) rpc.activeTurns.set(threadId, running.id);
+          else rpc.activeTurns.delete(threadId);
+          return thread;
+        };
+        const wait = () => delay(5000, undefined, { signal: ctx.signal });
         try {
           if (!rpc.loaded.has(threadId)) {
             const { thread } = await invoke<ThreadResult>('thread/resume', { threadId, excludeTurns: false });
@@ -88,7 +96,7 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
           if (await progress.read(started) === true) {
             let confirmed = false;
             while (!confirmed) {
-              const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+              const thread = await refresh();
               const turns = thread.turns ?? [];
               const found = turns.find(turn => turn.items?.some(item =>
                 (item.type === 'functionCallOutput' && JSON.stringify(item.output)?.includes(marker)) ||
@@ -96,22 +104,25 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
               ));
               if (found) return { ok: true, providerId: found.id };
               confirmed = thread.status.type !== 'active';
-              if (!confirmed) await delay(5000, undefined, { signal: ctx.signal });
+              if (!confirmed) await wait();
             }
           }
           const userPrompt = config.user_prompt === true;
+          const steer = userPrompt && config.delivery === 'steer';
           const text = userPrompt ? renderUserPrompt(group) : `[${marker}]\n${renderAgentMessages(group)}`;
           const input = userPrompt ? [{ type: 'text', text }] : [];
-          while (userPrompt && config.delivery !== 'steer' && rpc.activeTurns.has(threadId)) {
-            await delay(5000, undefined, { signal: ctx.signal });
-            const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
-            if (thread.status.type !== 'active') rpc.activeTurns.delete(threadId);
-          }
+          let conflicts = 0;
           for (;;) {
+            ctx.signal?.throwIfAborted();
             const active = rpc.activeTurns.get(threadId);
+            if (active && !steer) {
+              await wait();
+              await refresh();
+              continue;
+            }
             await progress.write(started, true);
             try {
-              if (userPrompt && active) {
+              if (steer && active) {
                 const result = await invoke<{ turnId: string }>('turn/steer', {
                   threadId, expectedTurnId: active, input, clientUserMessageId: marker,
                 });
@@ -125,13 +136,11 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
             } catch (error) {
               if (error instanceof CodexRpcError) {
                 await progress.write(started, false);
-                if (/active turn|turn .*in progress|busy|no turn.*in progress/i.test(error.message)) {
-                  await delay(5000, undefined, { signal: ctx.signal });
-                  const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
-                  const running = thread.turns?.find(turn => turn.status === 'inProgress');
-                  if (running) rpc.activeTurns.set(threadId, running.id);
-                  else rpc.activeTurns.delete(threadId);
-                  continue;
+                if (/active turn|turn .*in progress|busy/i.test(error.message)) {
+                  await refresh();
+                  const running = rpc.activeTurns.get(threadId);
+                  if (!steer && running) continue;
+                  if (steer && running !== active && ++conflicts <= 3) continue;
                 }
               }
               throw error;

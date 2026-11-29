@@ -46,8 +46,8 @@ export class MessageStore {
       if (version < 4) this.db.transaction(() => {
         if (!tables.length) this.db.exec(HUB_SCHEMA);
         else if (version < 2) this.db.exec('ALTER TABLE endpoints ADD COLUMN removed INTEGER NOT NULL DEFAULT 0');
-        if (version < 3) this.db.exec(ADAPTER_STATE_SCHEMA);
-        if (tables.length) {
+        if (!tables.length || version < 3) this.db.exec(ADAPTER_STATE_SCHEMA);
+        if (tables.length && version < 4) {
           this.db.exec("ALTER TABLE batches ADD COLUMN isolated INTEGER NOT NULL DEFAULT 0; ALTER TABLE batches ADD COLUMN reason TEXT; DROP INDEX idx_message_active_batch; CREATE UNIQUE INDEX idx_message_active_batch ON batches(endpoint) WHERE state != 'received' AND isolated=0;");
         }
         this.db.pragma('user_version = 4');

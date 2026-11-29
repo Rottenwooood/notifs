@@ -10,6 +10,7 @@ interface Consumer {
   spec: EndpointSpec;
   wake: EndpointWake;
   abort: AbortController;
+  runnable: AbortController;
 }
 
 /** Each configured push destination consumes the same durable queue. */
@@ -30,7 +31,7 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         await consumer.wake.wait(version, signal);
         continue;
       }
-      const claimSignal = connection ? AbortSignal.any([signal, connection.signal]) : signal;
+      const claimSignal = AbortSignal.any([signal, consumer.runnable.signal, ...(connection ? [connection.signal] : [])]);
       let renew: NodeJS.Timeout | undefined;
       let lease: { id: string; lease: string } | undefined;
       try {
@@ -47,15 +48,16 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         const { delivery } = consumer.spec;
         const state = adapterState(service, token, delivery.kind, batch);
         const result = await deliverBatch(delivery.kind, batch, delivery.config, {
-          endpoint, attempt: batch.attempt, now: new Date(), signal,
-          resolveSecret: name => name === 'NOTIFS_REPLY_SECRET' ? process.env.NOTIFS_REPLY_SECRET ?? process.env.FEISHU_REPLY_SECRET : process.env[name],
-          dispatchStream: connection && (batch => connection.dispatch(batch, signal)),
+          endpoint, attempt: batch.attempt, now: new Date(), signal: claimSignal,
+          resolveSecret: name => process.env[name],
+          dispatchStream: connection && (batch => connection.dispatch(batch, claimSignal)),
           state,
           isolate: async (messages, reason) => {
             await service.call('delivery.isolate', token, { ...currentLease, messages, reason });
             onError(new Error(`${endpoint} 已隔离 ${messages.length} 条消息：${reason}`));
           },
         });
+        if (!result.ok && claimSignal.aborted) throw claimSignal.reason;
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);
         lease = undefined;
@@ -76,11 +78,13 @@ export function startAdapters(service: AdapterService, token: string, onError: (
   function put(spec: EndpointSpec): void {
     const current = consumers.get(spec.name);
     if (current) {
+      if (spec.paused && !current.spec.paused) current.runnable.abort();
+      if (!spec.paused && current.spec.paused) current.runnable = new AbortController();
       current.spec = spec;
       current.wake.notify();
       return;
     }
-    const consumer: Consumer = { spec, wake: new EndpointWake(), abort: new AbortController() };
+    const consumer: Consumer = { spec, wake: new EndpointWake(), abort: new AbortController(), runnable: new AbortController() };
     consumers.set(spec.name, consumer);
     const loop = consume(consumer).catch(onError).finally(() => { loops.delete(loop); });
     loops.add(loop);

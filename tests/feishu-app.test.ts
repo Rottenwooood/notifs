@@ -136,7 +136,7 @@ it('按已验证的目标分组，拒绝错会话和篡改后再出站', async (
     id: `m${index}`, type: 'reply', source: 'agent', received_at: '2026-11-24T00:00:00Z',
     content: { reply, markdown: '**正文**', feishu: { mentions: ['ou_test'], images: ['img_v2_test'], files: ['file_v2_test'] } },
   })));
-  const ctx = ctxWith({ ...SECRETS, FEISHU_REPLY_SECRET: secret });
+  const ctx = ctxWith({ ...SECRETS, NOTIFS_REPLY_SECRET: secret });
   stubFetch(url => ({
     status: 200, json: url.includes('tenant_access_token') ? { code: 0, tenant_access_token: 't' } : { code: 0 },
   }));
@@ -156,6 +156,19 @@ it('按已验证的目标分组，拒绝错会话和篡改后再出站', async (
     { tag: 'md', text: '**正文**' }, { tag: 'at', user_id: 'ou_test' }, { tag: 'img', image_key: 'img_v2_test' },
   ]);
   expect(JSON.parse(String(messages[1]?.init.body))).toMatchObject({ msg_type: 'file', content: '{"file_key":"file_v2_test"}' });
+});
+
+it('缺应用凭据或签名密钥时整批报错，保留消息供恢复', async () => {
+  const reply = issueFeishuReply({ appId: SECRETS.FEISHU_APP_ID, endpoint: 'c1', secret: 'test signing key' }, {
+    chat_id: 'oc_1', message_id: 'om_a',
+  });
+  const batch = batchOf([{ id: 'm1', type: 'reply', source: 'agent', received_at: new Date(0).toISOString(), content: { reply } }]);
+  const isolate = vi.fn();
+  for (const [secrets, error] of [[{}, 'FEISHU_APP_ID'], [SECRETS, 'NOTIFS_REPLY_SECRET']] as const) {
+    await expect(deliverFeishuApp(batch, { replyPolicy: 'dynamic' }, { ...ctxWith(secrets), isolate }))
+      .resolves.toMatchObject({ ok: false, retryable: false, error: expect.stringContaining(error) });
+  }
+  expect(isolate).not.toHaveBeenCalled();
 });
 
 it('刷新失效凭据后使用相同 uuid，批次重试跳过已接管的分片', async () => {

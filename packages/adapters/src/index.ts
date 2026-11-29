@@ -10,6 +10,12 @@ import { opencodeAdapter } from './opencode.ts';
 import { streamAdapter } from './stream.ts';
 import { codexAdapter } from './codex.ts';
 import { renderBatch } from './render.ts';
+import { decodeLegacyFeishuReply, previousFeishuStateKey } from './feishu-reply.ts';
+import { registerReplyDecoder } from './reply.ts';
+import { registerStateKeyMigration } from './state-migration.ts';
+
+registerReplyDecoder(decodeLegacyFeishuReply);
+registerStateKeyMigration(previousFeishuStateKey);
 
 export { localAdapter, type LocalConfig } from './local.ts';
 export { ntfyAdapter, type NtfyConfig } from './ntfy.ts';
@@ -23,7 +29,7 @@ export { renderMessage, renderBatch } from './render.ts';
 export { parseFeishuEvent, feishuMessageFromEvent, type FeishuInboundEvent, type FeishuMessageEventData } from './feishu-inbound.ts';
 export { startFeishuInbound, type FeishuInboundOptions } from './feishu-inbound-server.ts';
 export { verifyFeishuReply, type FeishuReplyIssuer } from './feishu-reply.ts';
-export { messageReply, verifyReply } from './reply.ts';
+export { messageReply, resolveReplySecret, verifyReply } from './reply.ts';
 
 /** A single-message human adapter is wrapped into the same batch contract as every other target. */
 function asBatchAdapter(adapter: OutboundAdapter): DeliveryAdapter {

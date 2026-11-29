@@ -8,7 +8,7 @@ import type {
   SendResult,
 } from '@notify-hub/contracts';
 import { clip, renderBatch, renderMessage } from './render.ts';
-import { messageReply } from './reply.ts';
+import { messageReply, resolveReplySecret } from './reply.ts';
 import { verifyFeishuReply } from './feishu-reply.ts';
 import { openBatchState } from './batch-state.ts';
 
@@ -52,8 +52,7 @@ function domainOf(c: FeishuAppConfig): string {
   return (c.domain ?? 'https://open.feishu.cn').replace(/\/+$/, '');
 }
 
-/** 换取（并缓存）tenant_access_token。 */
-async function tenantToken(c: FeishuAppConfig, ctx: SendContext): Promise<string> {
+function appCredentials(c: FeishuAppConfig, ctx: Pick<SendContext, 'resolveSecret'>) {
   const appIdName = c.appIdSecret ?? 'FEISHU_APP_ID';
   const secretName = c.appSecretSecret ?? 'FEISHU_APP_SECRET';
   const appId = ctx.resolveSecret(appIdName);
@@ -61,6 +60,12 @@ async function tenantToken(c: FeishuAppConfig, ctx: SendContext): Promise<string
   if (!appId || !appSecret) {
     throw new Error(`缺少凭据：服务环境里没有 ${appIdName} / ${secretName}`);
   }
+  return { appId, appSecret };
+}
+
+/** 换取（并缓存）tenant_access_token。 */
+async function tenantToken(c: FeishuAppConfig, ctx: SendContext): Promise<string> {
+  const { appId, appSecret } = appCredentials(c, ctx);
 
   // 同一 appId 在不同 domain 上是不同凭据，缓存必须带 domain。
   const key = `${domainOf(c)}|${appId}`;
@@ -258,7 +263,7 @@ interface Request {
   body: { msg_type: string; content: string; uuid: string };
 }
 
-function targetFor(c: FeishuAppConfig, ctx: DeliveryContext, content: MessageBatch['messages'][number]['content']): Target {
+function targetFor(c: FeishuAppConfig, endpoint: string, content: MessageBatch['messages'][number]['content'], appId: string, secret: string): Target {
   const raw = messageReply(content);
   const policy = c.replyPolicy ?? 'thread_only';
   const receiveType = c.receiveIdType ?? 'chat_id';
@@ -267,9 +272,8 @@ function targetFor(c: FeishuAppConfig, ctx: DeliveryContext, content: MessageBat
     if (!c.receiveId) throw new Error('消息缺少回复句柄且目标未配置 receiveId');
     return { path: `${prefix}?receive_id_type=${receiveType}`, addressing: { receive_id: c.receiveId } };
   }
-  const secret = ctx.resolveSecret(c.replySecretEnv ?? 'FEISHU_REPLY_SECRET') ?? '';
   const reply = verifyFeishuReply(raw, secret);
-  if (!reply || reply.endpoint !== ctx.endpoint || reply.target.app_id !== ctx.resolveSecret(c.appIdSecret ?? 'FEISHU_APP_ID')) {
+  if (!reply || reply.endpoint !== endpoint || reply.target.app_id !== appId) {
     throw new Error('飞书回复句柄无效或与目标、应用不符');
   }
   if (policy === 'thread_only' && (receiveType !== 'chat_id' || c.receiveId !== reply.target.chat_id)) {
@@ -293,11 +297,16 @@ function postContent(sections: CardSection[], title?: string, page?: { index: nu
 }
 
 async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Promise<Request[]> {
+  const { appId } = appCredentials(c, ctx);
+  const secret = resolveReplySecret(ctx.resolveSecret, c.replySecretEnv);
+  if (!secret && c.replyPolicy !== 'disabled' && batch.messages.some(message => messageReply(message.content) !== undefined)) {
+    throw new Error('飞书回复需要配置 ' + (c.replySecretEnv ?? 'NOTIFS_REPLY_SECRET'));
+  }
   const groups = new Map<string, { target: Target; messages: MessageBatch['messages'] }>();
   for (const message of batch.messages) {
     let target: Target;
     try {
-      target = targetFor(c, ctx, message.content);
+      target = targetFor(c, ctx.endpoint, message.content, appId, secret ?? '');
       richFields(recordOf(message.content)?.feishu);
       requestsForGroup({ ...batch, messages: [message] }, c, target);
     } catch (error) {

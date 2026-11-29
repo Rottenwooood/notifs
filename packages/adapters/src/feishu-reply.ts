@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { registerStateKeyMigration } from './state-migration.ts';
 import type { ReplyHandle } from '@notify-hub/contracts';
-import { issueReply, registerReplyDecoder, verifySignedReply } from './reply.ts';
+import { issueReply, verifySignedReply } from './reply.ts';
 
 const feishuId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const targetSchema = z.object({
@@ -31,7 +30,7 @@ const legacySchema = z.object({
   channel: z.literal('feishu-app'), endpoint: z.string(),
   target: targetSchema.omit({ chat_type: true }), proof: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
 }).strict();
-function legacyReply(value: unknown, secret: string): FeishuReplyHandle | null {
+export function decodeLegacyFeishuReply(value: unknown, secret: string): FeishuReplyHandle | null {
   const parsed = legacySchema.safeParse(value);
   if (!parsed.success || !secret) return null;
   const { endpoint, target, proof } = parsed.data;
@@ -43,10 +42,9 @@ function legacyReply(value: unknown, secret: string): FeishuReplyHandle | null {
   if (bytes.length !== 32 || bytes.toString('base64url') !== proof || !timingSafeEqual(expected, bytes)) return null;
   return { ...coordinates(endpoint, target), proof };
 }
-registerReplyDecoder(legacyReply);
 export function verifyFeishuReply(value: unknown, secret: string): FeishuReplyHandle | null {
   const signed = verifySignedReply(value, secret);
-  if (!signed) return legacyReply(value, secret);
+  if (!signed) return decodeLegacyFeishuReply(value, secret);
   const parsed = targetSchema.safeParse(signed.target);
   if (!parsed.success || signed.channel !== 'feishu-app') return null;
   const expected = coordinates(signed.endpoint, parsed.data);
@@ -55,7 +53,7 @@ export function verifyFeishuReply(value: unknown, secret: string): FeishuReplyHa
 }
 
 // Preserve existing session and parent-message mappings when routing keys become channel-neutral.
-registerStateKeyMigration(key => {
+export function previousFeishuStateKey(key: string): string | undefined {
   const tree = key.startsWith('tree:');
   const session = key.startsWith('session:');
   try {
@@ -76,4 +74,4 @@ registerStateKeyMigration(key => {
     if (!Array.isArray(chat) || chat.length !== 2) return;
     return (session ? 'session:' : '') + JSON.stringify([scope, JSON.stringify([mode, ...chat, root])]);
   } catch { return; }
-});
+}

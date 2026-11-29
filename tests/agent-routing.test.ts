@@ -2,8 +2,7 @@ import { expect, it } from 'vitest';
 import type { AdapterState, Json, MessageBatch } from '@notify-hub/contracts';
 import { deliverAgentBatch } from '../packages/adapters/src/agent-routing.ts';
 import { issueReply } from '../packages/adapters/src/reply.ts';
-import { previousStateKey } from '../packages/adapters/src/state-migration.ts';
-import '../packages/adapters/src/feishu-reply.ts';
+import { previousFeishuStateKey } from '../packages/adapters/src/feishu-reply.ts';
 
 it('通用会话路由处理另一渠道，隔离异常输入，保持合法树会话一致', async () => {
   const secret = 'test-channel-secret';
@@ -33,9 +32,9 @@ it('通用会话路由处理另一渠道，隔离异常输入，保持合法树�
 
 it('已有飞书会话和父消息映射有确定的升级读取键', () => {
   const chat = JSON.stringify(['app', 'chat']);
-  expect(previousStateKey('tree:' + JSON.stringify(['feishu-app', chat, 'parent'])))
+  expect(previousFeishuStateKey('tree:' + JSON.stringify(['feishu-app', chat, 'parent'])))
     .toBe('tree:' + JSON.stringify(['app', 'chat', 'parent']));
   const group = JSON.stringify(['thread', 'feishu-app', chat, 'root']);
-  expect(previousStateKey('session:' + JSON.stringify(['host', group])))
+  expect(previousFeishuStateKey('session:' + JSON.stringify(['host', group])))
     .toBe('session:' + JSON.stringify(['host', JSON.stringify(['thread', 'app', 'chat', 'root'])]));
 });
