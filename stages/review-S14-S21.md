@@ -64,4 +64,38 @@ stages/review-S14-S21.md
 
 85 项测试、类型检查和构建通过。外部 CLI/IPC 输入有效与伪造回复，构建后的服务向隔离飞书 HTTP 服务交付，确认伪造输入 held 后有效消息继续接管。真实独立 OpenCode 2.x 再次验证回复树分流。新增测试涵盖另一种渠道、签名键、旧映射读取与中文/Emoji/转义字符/长链接的 30KB 分片。
 
-指定模型会话 ses_dd87d48d4ffehp5ZuZH1ZPfo1Q 返回 provider.no-route。真实飞书单聊、群测试需要用户指定接收会话并授权发送，当前待确认。
+指定模型会话 ses_dd87d48d4ffehp5ZuZH1ZPfo1Q 返回 provider.no-route。真实飞书单聊、群测试已获用户授权，并在下述 D 阶段完成。
+
+
+## D 拓扑边界、迁移及真实飞书复验
+
+拓扑导出保留身份 enabled，应用时设置新身份和显式启停变更；旧蓝图省略该字段时保留已有状态。vars 校验声明、引用和实际赋值，订阅 all.value 保留业务字面量。空 YAML 变量文件按空对象处理。身份变更在事务提交后通知连接与投递循环。
+
+补充验证 App Server stderr 脱敏、start 响应/完成通知的两种时序和用户命令前缀。RPC 错误返回脱敏原因。旧状态文件中可识别的未接管批次进度导入时直接关联批次，保留期限不会误删 held 批次的进度。无法分片的单条固定元数据也独立隔离。
+
+```text
+apps/
+  cli/src/topology.ts
+  server/src/kernel-worker.ts
+docs/configuration.md
+packages/
+  adapters/src/{codex-client,codex,feishu-app}.ts
+  contracts/src/index.ts
+  core/src/topology.ts
+  store/src/index.ts
+tests/{adapter-state,codex-client,codex,feishu-app,messaging,opencode}.test.ts
+stages/review-S14-S21.md
+```
+
+类型检查、91 项测试及构建通过。构建后的 CLI/HTTP/IPC 在两个隔离中心间验证了停用身份迁移、空 YAML、幂等及原子回滚。旧 schema 2 升级为 4，原身份、目标、待投递消息均保留；原散列状态文件已导入且原目录归档。MCP 的权限工具及 dry-run 复验通过。
+
+用户提供并授权两个真实飞书会话。通过飞书 API 在各会话创建一条带独立验收标识的原消息，再经构建后的 notifs 服务及 CLI 发送签名富文本回复。服务使用隔离数据库、身份与端口，应用凭据只在进程私有环境中读取。两次均省略 reply_in_thread，使用 reply API 的默认语义。飞书回读验证如下。
+
+| 场景 | 飞书模式 | 原消息 | 回复消息 | 结果 |
+| --- | --- | --- | --- | --- |
+| 普通群 | group / chat | om_x100b7ff6fdd688b4cd19c3e5e804017 | om_x100b7ff6fde47ca4ce3feeb33cc365a | post，received；parent_id 和 root_id 均指向原消息 |
+| 单聊 | p2p | om_x100b7ff6fd50eca4cf394f55153d2d4 | om_x100b7ff6fd6348a0b3aadb7c93cbd98 | post，received；parent_id 和 root_id 均指向原消息 |
+
+验收标识分别为 notifs-review-caa62adbfe、notifs-review-7670d16a16。已验证 API 接管、消息类型及父子关系，客户端视觉呈现未作自动化验证。
+
+指定 Go 模型复验会话 ses_dd87ab033ffetj54B51J17i6nE 仍返回 provider.no-route。以上外部脚本结果与指定模型驱动的验收分别记录；指定模型验收未完成。

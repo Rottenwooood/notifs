@@ -47,7 +47,7 @@ function errorResult(error: unknown): Extract<SendResult, { ok: false }> {
   if (error instanceof CodexRpcError) {
     const retryable = /active turn|turn .*in progress|busy|try again|retry|overloaded|no turn.*in progress/i.test(error.message)
       || error.code === -32603;
-    return { ok: false, retryable, error: `Codex App Server 请求失败（${error.code}）` };
+    return { ok: false, retryable, error: `Codex App Server 请求失败（${error.code}）：${error.message}` };
   }
   return { ok: false, retryable: true, error: String(error) };
 }

@@ -325,3 +325,15 @@ it('长中文、转义字符及链接按完整 HTTP 字节预算分片，富文�
     }
   }
 });
+it('无法分片的单条元数据隔离后，同批合法消息继续发送', async () => {
+  stubFetch(url => ({ status: 200, json: url.includes('tenant_access_token') ? { code: 0, tenant_access_token: 't' } : { code: 0 } }));
+  const held: string[][] = [];
+  const result = await deliverFeishuApp(batchOf([
+    { id: 'invalid', source: 'agent', type: 'reply', content: { text: 'x', url: 'https://example.test/' + '中文'.repeat(15000) }, received_at: new Date(0).toISOString() },
+    { id: 'valid', source: 'agent', type: 'reply', content: { text: 'valid content' }, received_at: new Date(0).toISOString() },
+  ]), { receiveId: 'oc_1', msgType: 'post' }, { ...deliveryCtx, isolate: async ids => { held.push(ids); } });
+  expect(result.ok).toBe(true);
+  expect(held).toEqual([['invalid']]);
+  expect(sentCards()).toHaveLength(1);
+  expect(JSON.stringify(sentCards())).toContain('valid content');
+});

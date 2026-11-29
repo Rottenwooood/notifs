@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessagingKernel } from '../packages/core/src/kernel.ts';
-import { backupDatabase } from '../packages/store/src/index.ts';
+import { backupDatabase, sha256 } from '../packages/store/src/index.ts';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach(fn => fn()));
@@ -38,6 +38,7 @@ it('清理过期映射时保留未接管批次进度和命名空间', () => {
   call('subscriptions.put', { name: 'jobs', endpoint: 'agent' });
   call('publish', { message: { type: 'job', content: 'x' } });
   const { batch } = call('delivery.claim', { endpoint: 'agent' }) as { batch: { id: string; lease: string } };
+  call('delivery.state.import', { entries: [{ hash: sha256(JSON.stringify(['stream', 'agent', `batch:${batch.id}`])), value: 'imported held progress' }] });
   for (const key of ['namespace:host', 'session:old', 'tree:old', `batch:${batch.id}`]) {
     call('delivery.state.write', { id: batch.id, lease: batch.lease, endpoint: 'agent', kind: 'stream', key, value: 'retained' });
   }

@@ -53,7 +53,7 @@ export class CodexClient {
         }
         if (typeof frame.id !== 'number') return;
         const pending = this.pending.get(frame.id);
-        if (frame.error) pending?.reject(new CodexRpcError(frame.error.code, frame.error.message));
+        if (frame.error) pending?.reject(new CodexRpcError(frame.error.code, this.redact(frame.error.message).slice(0, 2048)));
         else pending?.resolve(frame.result);
       } catch { this.close(); }
     });

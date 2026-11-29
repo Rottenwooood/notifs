@@ -38,6 +38,7 @@ it('排队的可信消息等待超过十五分钟仍在同一次投递中', asyn
   active = false;
   await vi.advanceTimersByTimeAsync(5000);
   await expect(delivery).resolves.toMatchObject({ ok: true });
+  expect((rpc.mock.lastCall?.[1].input as { text: string }[])[0]?.text.startsWith('/command do work')).toBe(true);
 });
 
 it('Codex 创建的线程先落盘命名，映射写入失败后按名字恢复并只接管一次', async () => {

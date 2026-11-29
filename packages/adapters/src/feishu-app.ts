@@ -299,6 +299,7 @@ async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: Deliver
     try {
       target = targetFor(c, ctx, message.content);
       richFields(recordOf(message.content)?.feishu);
+      requestsForGroup({ ...batch, messages: [message] }, c, target);
     } catch (error) {
       if (!ctx.isolate) throw error;
       await ctx.isolate([message.id], (error as Error).message);
@@ -308,64 +309,74 @@ async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: Deliver
     if (group) group.messages.push(message);
     else groups.set(target.path, { target, messages: [message] });
   }
-  return [...groups.values()].flatMap(({ target, messages }) => {
-    const group = { ...batch, messages };
-    const { sections, severity, title } = sectionsOf(group);
-    const requests: Request[] = [];
-    const append = (msg_type: string, content: string) => {
-      const uuid = createHash('sha256').update(JSON.stringify([batch.id, target, requests.length, msg_type, content])).digest('hex').slice(0, 48);
-      const body = { ...target.addressing, msg_type, content, uuid };
-      if (Buffer.byteLength(JSON.stringify(body)) > (msg_type === 'interactive' || msg_type === 'post' ? 30_000 : 150_000)) {
-        throw new Error('飞书消息请求超出大小限制');
-      }
-      requests.push({ path: target.path, body });
-    };
-    if (c.msgType === 'card' || c.msgType === 'post') {
-      const limit = c.maxCardChars ?? DEFAULT_MAX_CARD_CHARS;
-      let parts = packCards(sections, Math.min(limit, 6000));
-      const contentFor = (portion: CardSection[], index: number) => {
-        const page = parts.length > 1 ? { index: index + 1, total: parts.length } : undefined;
-        return c.msgType === 'card'
-          ? JSON.stringify(buildCard(portion, { title, severity, page }))
-          : postContent(portion, title, page);
-      };
-      // Measure the full, double-encoded HTTP body. Recheck every page when totals change.
-      for (let index = 0; index < parts.length;) {
-        const body = { ...target.addressing, msg_type: c.msgType === 'card' ? 'interactive' : 'post', content: contentFor(parts[index]!, index), uuid: '0'.repeat(48) };
-        if (Buffer.byteLength(JSON.stringify(body)) <= 30_000) { index++; continue; }
-        const portion = parts[index]!;
-        let split: CardSection[][];
-        if (portion.length > 1) {
-          const half = Math.ceil(portion.length / 2);
-          split = [portion.slice(0, half), portion.slice(half)];
-        } else {
-          const section = portion[0]!;
-          const points = Array.from(section.markdown);
-          if (points.length < 2) throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
-          const half = Math.ceil(points.length / 2);
-          split = [
-            [{ ...section, markdown: points.slice(0, half).join(''), url: undefined }],
-            [{ ...section, markdown: points.slice(half).join(''), extra: undefined }],
-          ];
-        }
-        parts.splice(index, 1, ...split);
-        index = 0;
-      }
-      for (const [index] of parts.entries()) append(c.msgType === 'card' ? 'interactive' : 'post', contentFor(parts[index]!, index));
-    } else {
-      const rendered = renderBatch(group);
-      const mentions = sections.flatMap(section => section.extra?.mentions ?? [])
-        .map(id => `<at user_id="${id}"></at>`).join(' ');
-      append('text', textContent({ ...rendered, body: [rendered.body, mentions].filter(Boolean).join('\n') }));
+  return [...groups.values()].flatMap(({ target, messages }) => requestsForGroup({ ...batch, messages }, c, target));
+}
+
+function requestsForGroup(group: MessageBatch, c: FeishuAppConfig, target: Target): Request[] {
+  const batch = group;
+  const { sections, severity, title } = sectionsOf(group);
+  const requests: Request[] = [];
+  const append = (msg_type: string, content: string) => {
+    const uuid = createHash('sha256').update(JSON.stringify([batch.id, target, requests.length, msg_type, content])).digest('hex').slice(0, 48);
+    const body = { ...target.addressing, msg_type, content, uuid };
+    if (Buffer.byteLength(JSON.stringify(body)) > (msg_type === 'interactive' || msg_type === 'post' ? 30_000 : 150_000)) {
+      throw new Error('飞书消息请求超出大小限制');
     }
+    requests.push({ path: target.path, body });
+  };
+  if (c.msgType === 'card' || c.msgType === 'post') {
+    const limit = c.maxCardChars ?? DEFAULT_MAX_CARD_CHARS;
     for (const section of sections) {
-      if (c.msgType !== 'post') {
-        for (const image_key of section.extra?.images ?? []) append('image', JSON.stringify({ image_key }));
+      const fixedContent = c.msgType === 'card'
+        ? JSON.stringify(buildCard([{ ...section, markdown: '' }], { title, severity }))
+        : postContent([{ ...section, markdown: '' }], title);
+      if (Buffer.byteLength(JSON.stringify({ ...target.addressing, msg_type: c.msgType, content: fixedContent, uuid: '0'.repeat(48) })) > 29_000) {
+        throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
       }
-      for (const file_key of section.extra?.files ?? []) append('file', JSON.stringify({ file_key }));
     }
-    return requests;
-  });
+    let parts = packCards(sections, Math.min(limit, 6000));
+    const contentFor = (portion: CardSection[], index: number) => {
+      const page = parts.length > 1 ? { index: index + 1, total: parts.length } : undefined;
+      return c.msgType === 'card'
+        ? JSON.stringify(buildCard(portion, { title, severity, page }))
+        : postContent(portion, title, page);
+    };
+    // Measure the full, double-encoded HTTP body. Recheck every page when totals change.
+    for (let index = 0; index < parts.length;) {
+      const body = { ...target.addressing, msg_type: c.msgType === 'card' ? 'interactive' : 'post', content: contentFor(parts[index]!, index), uuid: '0'.repeat(48) };
+      if (Buffer.byteLength(JSON.stringify(body)) <= 30_000) { index++; continue; }
+      const portion = parts[index]!;
+      let split: CardSection[][];
+      if (portion.length > 1) {
+        const half = Math.ceil(portion.length / 2);
+        split = [portion.slice(0, half), portion.slice(half)];
+      } else {
+        const section = portion[0]!;
+        const points = Array.from(section.markdown);
+        if (points.length < 2) throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
+        const half = Math.ceil(points.length / 2);
+        split = [
+          [{ ...section, markdown: points.slice(0, half).join(''), url: undefined }],
+          [{ ...section, markdown: points.slice(half).join(''), extra: undefined }],
+        ];
+      }
+      parts.splice(index, 1, ...split);
+      index = 0;
+    }
+    for (const [index] of parts.entries()) append(c.msgType === 'card' ? 'interactive' : 'post', contentFor(parts[index]!, index));
+  } else {
+    const rendered = renderBatch(group);
+    const mentions = sections.flatMap(section => section.extra?.mentions ?? [])
+      .map(id => `<at user_id="${id}"></at>`).join(' ');
+    append('text', textContent({ ...rendered, body: [rendered.body, mentions].filter(Boolean).join('\n') }));
+  }
+  for (const section of sections) {
+    if (c.msgType !== 'post') {
+      for (const image_key of section.extra?.images ?? []) append('image', JSON.stringify({ image_key }));
+    }
+    for (const file_key of section.extra?.files ?? []) append('file', JSON.stringify({ file_key }));
+  }
+  return requests;
 }
 
 async function sendRequest(c: FeishuAppConfig, ctx: SendContext, request: Request): Promise<SendResult> {

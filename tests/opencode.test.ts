@@ -75,3 +75,17 @@ describe('OpenCode user_prompt 选项', () => {
     expect(validateOpenCode({ url: 'http://x', session: 'ses_a', user_prompt: 'yes' }).ok).toBe(false);
   });
 });
+it('动态会话的 GET 搜索不附 JSON Content-Type，POST 创建才附加', async () => {
+  const seen: { method: string; contentType: string | null }[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    seen.push({ method: init.method!, contentType: new Headers(init.headers).get('content-type') });
+    return { ok: true, json: async () => init.method === 'GET' ? { data: [] } : { data: { id: 'ses_new' } } };
+  });
+  const values = new Map<string, import('@notify-hub/contracts').Json>();
+  const result = await deliverOpenCode(batch, { url: 'http://host', session_mode: 'batch' }, {
+    endpoint: batch.endpoint, batchId: batch.id, attempt: 1, now: new Date(), resolveSecret: () => undefined,
+    state: { async read(key) { return values.get(key); }, async write(key, value) { values.set(key, value); } },
+  });
+  expect(result.ok).toBe(true);
+  expect(seen).toEqual([{ method: 'GET', contentType: null }, { method: 'POST', contentType: 'application/json' }, { method: 'POST', contentType: 'application/json' }]);
+});

@@ -120,8 +120,19 @@ export class MessageStore {
   importAdapterState(entries: { hash: string; value: Json }[], now: number): void {
     this.transaction(() => {
       if (this.sql('SELECT 1 FROM adapter_state_migration WHERE id=1').get()) return;
+      const batches = this.sql(`SELECT b.id,b.endpoint,e.spec FROM batches b JOIN endpoints e ON e.name=b.endpoint WHERE b.state!='received' AND e.removed=0`)
+        .all() as { id: string; endpoint: string; spec: string }[];
+      const progress = new Map(batches.map(batch => {
+        const kind = (JSON.parse(batch.spec) as EndpointSpec).delivery.kind;
+        const key = `batch:${batch.id}`;
+        return [sha256(JSON.stringify([kind, batch.endpoint, key])), { ...batch, kind, key }];
+      }));
       for (const { hash, value } of entries) {
-        this.sql('INSERT INTO legacy_adapter_state(hash,value,updated_at) VALUES(?,?,?)').run(hash, JSON.stringify(value), now);
+        const batch = progress.get(hash);
+        if (batch) {
+          this.sql('INSERT OR IGNORE INTO adapter_state(kind,endpoint,key,value,updated_at,batch_id) VALUES(?,?,?,?,?,?)')
+            .run(batch.kind, batch.endpoint, batch.key, JSON.stringify(value), now, batch.id);
+        } else this.sql('INSERT INTO legacy_adapter_state(hash,value,updated_at) VALUES(?,?,?)').run(hash, JSON.stringify(value), now);
       }
       this.sql('INSERT INTO adapter_state_migration(id) VALUES(1)').run();
     });

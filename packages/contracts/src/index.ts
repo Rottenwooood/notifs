@@ -56,7 +56,7 @@ const topologyPrefix = z.string().min(1).max(128);
 export const TopologyBlueprintSchema = z.object({
   version: z.literal(1),
   vars: z.array(variableName).default([]),
-  identities: z.array(identityInput).default([]),
+  identities: z.array(identityInput.extend({ enabled: z.boolean().optional() }).strict()).default([]),
   endpoints: z.array(EndpointSchema).default([]),
   subscriptions: z.array(SubscriptionSchema).default([]),
 }).strict();
@@ -64,6 +64,7 @@ export type TopologyBlueprint = z.infer<typeof TopologyBlueprintSchema>;
 export interface TopologyResult {
   dry_run: boolean;
   created_identities: string[];
+  updated_identities: string[];
   updated_endpoints: string[];
   updated_subscriptions: string[];
   removed_endpoints: string[];

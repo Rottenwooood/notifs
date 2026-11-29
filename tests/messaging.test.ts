@@ -293,3 +293,21 @@ it('隔离异常消息不确认它，也不会阻塞同批有效消息和后续�
   f.publish('next');
   expect(f.receive('alice', Date.now())!.messages.map(message => message.content)).toEqual(['next']);
 });
+
+it('拓扑保留停用状态，条件内的变量形式字面量原样保存', () => {
+  const f = setup(); f.endpoint('alice');
+  f.admin('identities.enable', { name: 'alice', enabled: false });
+  const exported = f.admin('topology.export') as TopologyBlueprint;
+  expect(exported.identities.find(identity => identity.name === 'alice')?.enabled).toBe(false);
+  const created = { version: 1, identities: [{ name: 'disabled-new', enabled: false }],
+    subscriptions: [{ name: 'literal', endpoint: 'alice', all: [{ field: 'expression', op: 'eq', value: { expression: '${FOO}' } }] }] };
+  f.admin('topology.apply', { blueprint: created });
+  expect(f.kernel.storage.identityByName('disabled-new')?.enabled).toBe(false);
+  expect(f.admin('subscriptions.list')).toMatchObject([{ all: [{ value: { expression: '${FOO}' } }] }]);
+  expect(() => f.admin('topology.apply', { blueprint: { version: 1, vars: ['UNUSED'] } })).toThrow('未被引用');
+  expect(() => f.admin('topology.apply', { blueprint: { version: 1, endpoints: [{ name: '${MISSING}', owner: 'alice', delivery: { kind: 'stream' } }] } })).toThrow('未声明');
+  f.admin('topology.apply', { blueprint: { version: 1, identities: [{ name: 'alice' }] } });
+  expect(f.kernel.storage.identityByName('alice')?.enabled).toBe(false);
+  f.admin('topology.apply', { blueprint: { version: 1, identities: [{ name: 'alice', enabled: true }] } });
+  expect(f.kernel.storage.identityByName('alice')?.enabled).toBe(true);
+});

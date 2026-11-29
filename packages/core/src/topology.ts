@@ -40,7 +40,7 @@ export function exportTopology(storage: MessageStore, prefix?: string): Topology
   const subscriptions = storage.subscriptions().filter(spec => names.has(spec.endpoint));
   const involved = new Set([...endpointScope.map(endpoint => endpoint.owner), ...subscriptions.map(spec => spec.source)]);
   const identities = storage.identities().filter(identity => !prefix || involved.has(identity.name))
-    .map(({ name, manager }) => ({ name, manager }));
+    .map(({ name, manager, enabled }) => ({ name, manager, enabled }));
   const secret = (scope: string, field: string) => {
     const label = (scope + '_' + field).toUpperCase().replace(/[^A-Z0-9_]/g, '_').slice(0, 78);
     const hash = createHash('sha256').update(JSON.stringify([scope, field])).digest('hex').slice(0, 12).toUpperCase();
@@ -67,11 +67,14 @@ export function exportTopology(storage: MessageStore, prefix?: string): Topology
   return { version: 1, vars: [...vars].sort(), identities, endpoints, subscriptions };
 }
 
-function substitute(value: Json, values: Record<string, Json>): Json {
+function substitute(value: Json, values: Record<string, Json>, declared: Set<string>, used: Set<string>, path: string[] = []): Json {
+  if (path.length === 5 && path[0] === 'subscriptions' && path[2] === 'all' && path[4] === 'value') return value;
   if (typeof value === 'string') {
     const matches = [...value.matchAll(/\$\{([A-Z_][A-Z0-9_]{0,127})\}/g)];
     if (matches.length === 0) return value;
     const get = (key: string) => {
+      if (!declared.has(key)) throw new MessagingError('invalid_input', `拓扑变量 ${key} 未声明`);
+      used.add(key);
       if (!Object.hasOwn(values, key)) throw new MessagingError('invalid_input', `拓扑变量 ${key} 未赋值`);
       return values[key]!;
     };
@@ -82,8 +85,8 @@ function substitute(value: Json, values: Record<string, Json>): Json {
       return resolved;
     });
   }
-  if (Array.isArray(value)) return value.map(item => substitute(item, values));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, substitute(item, values)]));
+  if (Array.isArray(value)) return value.map((item, index) => substitute(item, values, declared, used, [...path, String(index)]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, substitute(item, values, declared, used, [...path, key])]));
   return value;
 }
 
@@ -97,14 +100,21 @@ function namesOf(items: { name: string }[], kind: string): Set<string> {
 }
 
 export function applyTopology(storage: MessageStore, input: TopologyApplyInput): TopologyResult {
-  const parsed = TopologyBlueprintSchema.safeParse(substitute(input.blueprint, input.variables));
+  const declaration = TopologyBlueprintSchema.pick({ vars: true }).passthrough().safeParse(input.blueprint);
+  if (!declaration.success) throw new MessagingError('invalid_input', '拓扑蓝图或 vars 声明无效');
+  const declared = new Set(declaration.data.vars);
+  if (declared.size !== declaration.data.vars.length) throw new MessagingError('invalid_input', '拓扑 vars 声明重复');
+  const used = new Set<string>();
+  const parsed = TopologyBlueprintSchema.safeParse(substitute(input.blueprint, input.variables, declared, used));
+  for (const key of declared) if (!used.has(key)) throw new MessagingError('invalid_input', `拓扑变量 ${key} 未被引用`);
+  for (const key of Object.keys(input.variables)) if (!declared.has(key)) throw new MessagingError('invalid_input', `拓扑变量 ${key} 未声明`);
   if (!parsed.success) {
     const details = parsed.error.issues.map(issue => issue.path.join('.') || 'blueprint').join(', ');
     throw new MessagingError('invalid_input', `拓扑蓝图字段无效：${details}`);
   }
   const { identities, endpoints, subscriptions } = parsed.data;
   const result: TopologyResult = {
-    dry_run: input.dry_run, created_identities: [], updated_endpoints: [], updated_subscriptions: [],
+    dry_run: input.dry_run, created_identities: [], updated_identities: [], updated_endpoints: [], updated_subscriptions: [],
     removed_endpoints: [], removed_subscriptions: [],
     ...(!input.dry_run && input.return_credentials ? { credentials: [] } : {}),
   };
@@ -121,13 +131,18 @@ export function applyTopology(storage: MessageStore, input: TopologyApplyInput):
   return storage.changeTopology(() => {
     const currentEndpoints = new Map(storage.endpoints().map(spec => [spec.name, spec]));
     const currentSubscriptions = new Map(storage.subscriptions().map(spec => [spec.name, spec]));
-    for (const { name, manager } of identities) {
+    for (const { name, manager, enabled } of identities) {
       const existing = storage.identityByName(name);
       if (existing) {
         if (existing.manager !== manager) throw new MessagingError('conflict', `身份 ${name} 的管理权限与现有配置冲突`, 409);
+        if (enabled !== undefined && existing.enabled !== enabled) {
+          storage.enableIdentity(name, enabled);
+          result.updated_identities.push(name);
+        }
         continue;
       }
       const { token } = storage.createIdentity(name, manager);
+      if (enabled === false) storage.enableIdentity(name, false);
       result.credentials?.push({ name, token });
       result.created_identities.push(name);
     }

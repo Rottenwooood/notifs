@@ -107,9 +107,9 @@ notifs topology apply qa.yaml --vars-file qa-vars.yaml --dry-run
 notifs topology apply qa.yaml --vars-file qa-vars.yaml --tokens-file qa-tokens.json
 ```
 
-蓝图 `version: 1`，包含 `identities`、`endpoints`、`subscriptions` 和需要补值的 `vars`。前缀导出包含匹配目标、其订阅、所属和明确指定为来源的身份。导出保留服务环境变量名，内联凭据和需要重新设置的地址等配置用 `${变量名}` 表示。变量文件用同名键赋值，可替换整个字段或插入字符串。蓝图不带历史消息、身份凭据或宿主会话映射。
+蓝图 `version: 1`，包含 `identities`、`endpoints`、`subscriptions` 和需要补值的 `vars`。前缀导出包含匹配目标、其订阅、所属和明确指定为来源的身份。导出保留服务环境变量名，内联凭据和需要重新设置的地址等配置用 `${变量名}` 表示。vars 中的名称必须声明且实际被引用，变量文件用同名键赋值，可替换整个配置字段或插入字符串。订阅 all 条件的 value 保留业务字面量，不做变量替换。蓝图不带历史消息、身份凭据或宿主会话映射。
 
-应用在一个事务内校验并写入，重复应用相同内容不会修改已有身份或轮换 token。新身份的凭据可写入一个新建的 0600 文件；也可事后用 `identity rotate` 获取。需清理时显式加 `--prune-prefix <目标前缀>`，只移除该范围内未列在蓝图的订阅与已排空目标。有目标尚未接管消息时整个变更回滚。HTTP 使用 `POST /api/topology/export` 和 `POST /api/topology/apply`；IPC 和 MCP 共用同一操作。
+应用在一个事务内校验并写入，重复应用相同内容不会轮换已有凭据。身份的 enabled 状态随蓝图导出，新建时按该值设置；省略 enabled 的旧蓝图保留已有身份状态。新身份的凭据可写入一个新建的 0600 文件；也可事后用 `identity rotate` 获取。需清理时显式加 `--prune-prefix <目标前缀>`，只移除该范围内未列在蓝图的订阅与已排空目标。有目标尚未接管消息时整个变更回滚。HTTP 使用 `POST /api/topology/export` 和 `POST /api/topology/apply`；IPC 和 MCP 共用同一操作。
 
 ## 运行配置
 

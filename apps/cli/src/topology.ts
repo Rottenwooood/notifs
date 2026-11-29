@@ -24,7 +24,7 @@ export async function runTopologyCLI(client: MessageClient, positional: string[]
   if (action !== 'apply' || !path) throw new Error('使用 topology export 或 topology apply <蓝图文件>');
   const blueprint = await readDocument(path);
   const varsPath = option('vars-file');
-  const variables = varsPath ? await readDocument(varsPath) : {};
+  const variables = varsPath ? (await readDocument(varsPath)) ?? {} : {};
   const credentialPath = option('tokens-file');
   const dry_run = flags['dry-run'] === true;
   if (dry_run && credentialPath) throw new Error('--dry-run 不能与 --tokens-file 同用');

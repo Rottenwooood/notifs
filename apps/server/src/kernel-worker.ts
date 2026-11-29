@@ -72,6 +72,7 @@ port.on('message', (request: Request & { cancel?: number; close?: boolean }) => 
     if (request.operation === 'topology.apply') {
       const topology = result as TopologyResult;
       if (!topology.dry_run) {
+        for (const identity of topology.updated_identities) port.postMessage({ change: { kind: 'identity', identity } });
         const changed = new Set(topology.updated_endpoints);
         if (changed.size) {
           const specs = kernel.execute('endpoints.list', adminToken) as EndpointSpec[];
@@ -79,6 +80,10 @@ port.on('message', (request: Request & { cancel?: number; close?: boolean }) => 
         }
         for (const endpoint of topology.removed_endpoints) port.postMessage({ change: { kind: 'remove', endpoint } });
         topologyTargets = [...changed, ...topology.removed_endpoints];
+        if (topology.updated_identities.length) {
+          const specs = kernel.execute('endpoints.list', adminToken) as EndpointSpec[];
+          topologyTargets.push(...specs.filter(spec => topology.updated_identities.includes(spec.owner)).map(spec => spec.name));
+        }
       }
     }
     port.postMessage({ id: request.id, result });
