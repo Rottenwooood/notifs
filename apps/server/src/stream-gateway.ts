@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
-import { OperationSchemas, type DeliveryContext, type EndpointSpec, type MessageBatch, type MessagingService, type SendResult } from '@notify-hub/contracts';
+import { OperationSchemas, STREAM_REPLACED_CODE, type DeliveryContext, type EndpointSpec, type MessageBatch, type MessagingService, type SendResult } from '@notify-hub/contracts';
 import type { KernelHost } from './kernel-host.ts';
 
 const disconnected: SendResult = { ok: false, retryable: true, error: '流连接已断开' };
-const ackTimeoutMs = 15_000;
+const ackTimeoutMs = 30_000;
 
 interface PendingDispatch {
   batchId: string;
@@ -147,7 +147,7 @@ export class StreamGateway {
         if (lifetime.signal.aborted || ws.readyState !== WebSocket.OPEN) return;
         clearTimeout(authTimeout);
         connection = { ...state, identity: actor.identity };
-        this.active.get(endpoint)?.disconnect(4000);
+        this.active.get(endpoint)?.disconnect(STREAM_REPLACED_CODE);
         this.active.set(endpoint, connection);
         send({ type: 'ready', endpoint });
         this.notify(endpoint);

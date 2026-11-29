@@ -48,6 +48,8 @@ const tokenCache = new Map<string, CachedToken>();
 
 const DEFAULT_MAX_CARD_CHARS = 6_000;
 
+class FeishuInputError extends Error {}
+
 function domainOf(c: FeishuAppConfig): string {
   return (c.domain ?? 'https://open.feishu.cn').replace(/\/+$/, '');
 }
@@ -58,7 +60,7 @@ function appCredentials(c: FeishuAppConfig, ctx: Pick<SendContext, 'resolveSecre
   const appId = ctx.resolveSecret(appIdName);
   const appSecret = ctx.resolveSecret(secretName);
   if (!appId || !appSecret) {
-    throw new Error(`缺少凭据：服务环境里没有 ${appIdName} / ${secretName}`);
+    throw new FeishuInputError(`缺少凭据：服务环境里没有 ${appIdName} / ${secretName}`);
   }
   return { appId, appSecret };
 }
@@ -238,11 +240,11 @@ interface RichFields {
 
 function richFields(value: unknown): RichFields {
   const raw = recordOf(value);
-  if (value !== undefined && !raw) throw new Error('content.feishu 必须为对象');
+  if (value !== undefined && !raw) throw new FeishuInputError('content.feishu 必须为对象');
   function keys(field: keyof RichFields, pattern: RegExp): string[] {
     const list = raw?.[field] ?? [];
     if (!Array.isArray(list) || list.some(item => typeof item !== 'string' || !pattern.test(item))) {
-      throw new Error(`content.feishu.${field} 包含不能发送的飞书标识`);
+      throw new FeishuInputError(`content.feishu.${field} 包含不能发送的飞书标识`);
     }
     return list;
   }
@@ -269,15 +271,15 @@ function targetFor(c: FeishuAppConfig, endpoint: string, content: MessageBatch['
   const receiveType = c.receiveIdType ?? 'chat_id';
   const prefix = '/open-apis/im/v1/messages';
   if (raw === undefined || policy === 'disabled') {
-    if (!c.receiveId) throw new Error('消息缺少回复句柄且目标未配置 receiveId');
+    if (!c.receiveId) throw new FeishuInputError('消息缺少回复句柄且目标未配置 receiveId');
     return { path: `${prefix}?receive_id_type=${receiveType}`, addressing: { receive_id: c.receiveId } };
   }
   const reply = verifyFeishuReply(raw, secret);
   if (!reply || reply.endpoint !== endpoint || reply.target.app_id !== appId) {
-    throw new Error('飞书回复句柄无效或与目标、应用不符');
+    throw new FeishuInputError('飞书回复句柄无效或与目标、应用不符');
   }
   if (policy === 'thread_only' && (receiveType !== 'chat_id' || c.receiveId !== reply.target.chat_id)) {
-    throw new Error('飞书回复超出目标允许的会话');
+    throw new FeishuInputError('飞书回复超出目标允许的会话');
   }
   return { path: `${prefix}/${encodeURIComponent(reply.target.message_id)}/reply`, addressing: reply.target.chat_type === 'topic' ? { reply_in_thread: true } : {} };
 }
@@ -300,7 +302,7 @@ async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: Deliver
   const { appId } = appCredentials(c, ctx);
   const secret = resolveReplySecret(ctx.resolveSecret, c.replySecretEnv);
   if (!secret && c.replyPolicy !== 'disabled' && batch.messages.some(message => messageReply(message.content) !== undefined)) {
-    throw new Error('飞书回复需要配置 ' + (c.replySecretEnv ?? 'NOTIFS_REPLY_SECRET'));
+    throw new FeishuInputError('飞书回复需要配置 ' + (c.replySecretEnv ?? 'NOTIFS_REPLY_SECRET'));
   }
   const groups = new Map<string, { target: Target; messages: MessageBatch['messages'] }>();
   for (const message of batch.messages) {
@@ -310,8 +312,8 @@ async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: Deliver
       richFields(recordOf(message.content)?.feishu);
       requestsForGroup({ ...batch, messages: [message] }, c, target);
     } catch (error) {
-      if (!ctx.isolate) throw error;
-      await ctx.isolate([message.id], (error as Error).message);
+      if (!(error instanceof FeishuInputError) || !ctx.isolate) throw error;
+      await ctx.isolate([message.id], error.message);
       continue;
     }
     const group = groups.get(target.path);
@@ -329,7 +331,7 @@ function requestsForGroup(group: MessageBatch, c: FeishuAppConfig, target: Targe
     const uuid = createHash('sha256').update(JSON.stringify([batch.id, target, requests.length, msg_type, content])).digest('hex').slice(0, 48);
     const body = { ...target.addressing, msg_type, content, uuid };
     if (Buffer.byteLength(JSON.stringify(body)) > (msg_type === 'interactive' || msg_type === 'post' ? 30_000 : 150_000)) {
-      throw new Error('飞书消息请求超出大小限制');
+      throw new FeishuInputError('飞书消息请求超出大小限制');
     }
     requests.push({ path: target.path, body });
   };
@@ -340,7 +342,7 @@ function requestsForGroup(group: MessageBatch, c: FeishuAppConfig, target: Targe
         ? JSON.stringify(buildCard([{ ...section, markdown: '' }], { title, severity }))
         : postContent([{ ...section, markdown: '' }], title);
       if (Buffer.byteLength(JSON.stringify({ ...target.addressing, msg_type: c.msgType, content: fixedContent, uuid: '0'.repeat(48) })) > 29_000) {
-        throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
+        throw new FeishuInputError('飞书固定标题、链接或媒体元数据超出单片限制');
       }
     }
     let parts = packCards(sections, Math.min(limit, 6000));
@@ -362,7 +364,7 @@ function requestsForGroup(group: MessageBatch, c: FeishuAppConfig, target: Targe
       } else {
         const section = portion[0]!;
         const points = Array.from(section.markdown);
-        if (points.length < 2) throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
+        if (points.length < 2) throw new FeishuInputError('飞书固定标题、链接或媒体元数据超出单片限制');
         const half = Math.ceil(points.length / 2);
         split = [
           [{ ...section, markdown: points.slice(0, half).join(''), url: undefined }],
@@ -421,7 +423,9 @@ async function sendRequest(c: FeishuAppConfig, ctx: SendContext, request: Reques
 export async function deliverFeishuApp(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Promise<SendResult> {
   let requests: Request[];
   try { requests = await requestsFor(batch, c, ctx); }
-  catch (error) { return { ok: false, retryable: false, error: (error as Error).message }; }
+  catch (error) {
+    return { ok: false, retryable: !(error instanceof FeishuInputError), error: error instanceof Error ? error.message : String(error) };
+  }
 
   const progress = await openBatchState(ctx.state, batch.id);
   const sendCtx = {

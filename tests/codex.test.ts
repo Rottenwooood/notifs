@@ -81,6 +81,40 @@ it('没有活跃轮次的 busy 交回投递循环退避', async () => {
   expect(rpc.mock.calls.map(([method]) => method)).toEqual(['thread/resume', 'turn/start', 'thread/read']);
 });
 
+it.each(['new-turn', undefined])('turn/steer 返回过期 ID 后校准活跃轮次 %s', async running => {
+  rpc.mockImplementation(async (method, params) => {
+    if (method === 'thread/resume') return { thread: { id: 'thread-id', turns: [{ id: 'old-turn', status: 'inProgress' }] } };
+    if (method === 'thread/read') return { thread: { turns: running ? [{ id: running, status: 'inProgress' }] : [] } };
+    if (method === 'turn/start') return { turn: { id: 'fresh-turn' } };
+    if (method === 'turn/steer' && params.expectedTurnId === running) return { turnId: running };
+    throw new CodexRpcError(-32600, 'expectedTurnId mismatch');
+  });
+  const batch: MessageBatch = { id: 'steer-race', endpoint: 'codex', lease: '', lease_until: 0, attempt: 1, messages: [] };
+  const result = await deliverBatch('codex', batch, { thread: 'thread-id', user_prompt: true, delivery: 'steer' }, {
+    endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex',
+  });
+  expect(result).toEqual({ ok: true, providerId: running ?? 'fresh-turn' });
+  expect(rpc.mock.calls.map(([method]) => method)).toEqual(['thread/resume', 'turn/steer', 'thread/read', running ? 'turn/steer' : 'turn/start']);
+});
+
+it('活跃轮次已结束时在租约内重试，持续轮次冲突有上限', async () => {
+  let starts = 0;
+  rpc.mockImplementation(async method => {
+    if (method === 'turn/start') {
+      if (++starts === 2) return { turn: { id: 'fresh-turn' } };
+      throw new CodexRpcError(-32600, 'active turn');
+    }
+    return { thread: { id: 'thread-id', turns: [] } };
+  });
+  const batch: MessageBatch = { id: 'race', endpoint: 'codex', lease: '', lease_until: 0, attempt: 1, messages: [] };
+  const send = (id: string) => deliverBatch('codex', { ...batch, id }, { thread: 'thread-id' }, {
+    endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex',
+  });
+  await expect(send('race')).resolves.toEqual({ ok: true, providerId: 'fresh-turn' });
+  await expect(send('persistent')).resolves.toMatchObject({ ok: false, retryable: true });
+  expect(starts).toBe(6);
+});
+
 it('Codex 创建的线程先落盘命名，映射写入失败后按名字恢复并只接管一次', async () => {
   let named: string | undefined;
   rpc.mockImplementation(async (method, params) => {

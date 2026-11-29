@@ -350,3 +350,20 @@ it('无法分片的单条元数据隔离后，同批合法消息继续发送', a
   expect(sentCards()).toHaveLength(1);
   expect(JSON.stringify(sentCards())).toContain('valid content');
 });
+
+it('隔离的内核错误允许重投，重试成功后只发送合法消息', async () => {
+  stubFetch(url => ({ status: 200, json: url.includes('tenant_access_token') ? { code: 0, tenant_access_token: 't' } : { code: 0 } }));
+  const received_at = new Date(0).toISOString();
+  const batch = batchOf([
+    { id: 'invalid', source: 'agent', type: 'reply', content: { feishu: 'invalid' }, received_at },
+    { id: 'valid', source: 'agent', type: 'reply', content: 'valid content', received_at },
+  ]);
+  const isolate = vi.fn<NonNullable<DeliveryContext['isolate']>>().mockRejectedValueOnce(new Error('stale_lease')).mockResolvedValue(undefined);
+  const send = () => deliverFeishuApp(batch, { receiveId: 'oc_1', msgType: 'post' }, { ...deliveryCtx, isolate });
+  await expect(send()).resolves.toEqual({ ok: false, retryable: true, error: 'stale_lease' });
+  expect(calls).toHaveLength(0);
+  await expect(send()).resolves.toMatchObject({ ok: true });
+  expect(isolate.mock.calls.map(([ids]) => ids)).toEqual([['invalid'], ['invalid']]);
+  expect(sentCards()).toHaveLength(1);
+  expect(JSON.stringify(sentCards())).toContain('valid content');
+});

@@ -92,6 +92,7 @@ export interface MessageBatch {
   attempt: number;
   messages: IncomingMessage[];
 }
+export const STREAM_REPLACED_CODE = 4000;
 export const StreamBatchSchema = z.object({
   type: z.literal('batch'),
   id: z.string().uuid(),

@@ -1,24 +1,30 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import WebSocket from 'ws';
 import { closeCodexHost, deliverBatch, validateDelivery } from '@notify-hub/adapters';
-import { EndpointSchema, StreamBatchSchema, type AdapterState, type Json, type SendResult } from '@notify-hub/contracts';
+import { EndpointSchema, STREAM_REPLACED_CODE, StreamBatchSchema, type AdapterState, type Json, type SendResult } from '@notify-hub/contracts';
+import { readRetentionDays } from '../../server/src/config.ts';
+import { acquireInstanceLock } from '../../shared/instance-lock.ts';
 
 type Flags = Record<string, string | true>;
 type StreamBatch = ReturnType<typeof StreamBatchSchema.parse>;
 type Delivery = ReturnType<typeof EndpointSchema.shape.delivery.parse>;
+const DAY_MS = 86_400_000;
 
 export async function runBridge(flags: Flags): Promise<void> {
   const option = (key: string) => typeof flags[key] === 'string' ? flags[key] : undefined;
-  const endpoint = EndpointSchema.shape.name.parse(option('endpoint'));
+  if (flags.token !== undefined) throw new Error('bridge 不接受 --token，请使用 NOTIFS_TOKEN 环境变量');
+  const endpoint = option('endpoint');
+  if (!endpoint) throw new Error('bridge 需要 --endpoint 目标名');
+  if (!EndpointSchema.shape.name.safeParse(endpoint).success) throw new Error('bridge 的 --endpoint 目标名无效');
   const server = option('server');
   if (!server) throw new Error('bridge 需要 --server ws(s)://…/api/streams');
   const url = new URL(server);
-  if (!['ws:', 'wss:'].includes(url.protocol) || url.pathname !== '/api/streams' || url.username || url.password || url.search || url.hash) {
+  if (!['ws:', 'wss:'].includes(url.protocol) || !url.pathname.endsWith('/api/streams') || url.username || url.password || url.search || url.hash) {
     throw new Error('--server 需要不带凭据、参数和片段的 ws(s)://…/api/streams');
   }
   url.searchParams.set('endpoint', endpoint);
@@ -32,14 +38,20 @@ export async function runBridge(flags: Flags): Promise<void> {
   if (!valid.ok) throw new Error(valid.error);
   if (flags['state-db'] === true) throw new Error('--state-db 需要文件路径');
   const path = resolve(option('state-db') ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'notifs-bridge', 'state.db'));
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  closeSync(openSync(path, 'a', 0o600));
-  const db = new Database(path);
+  const retentionDays = readRetentionDays(process.env.NOTIFS_RETENTION_DAYS);
+  const lockId = createHash('sha256').update(url.href).digest('hex');
+  const lockPath = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `notifs-bridge-${lockId}.lock`);
+  const release = acquireInstanceLock(lockPath, `bridge ${endpoint}`);
+  let db: Database.Database | undefined;
+  let cleanup: NodeJS.Timeout | undefined;
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    closeSync(openSync(path, 'a', 0o600));
+    db = new Database(path);
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = FULL');
     db.exec(`CREATE TABLE IF NOT EXISTS bridge_state (
@@ -47,7 +59,7 @@ export async function runBridge(flags: Flags): Promise<void> {
       PRIMARY KEY(kind, endpoint, key)
     )`);
     const scope = [delivery.kind, url.href] as const;
-    const read = db.prepare('SELECT value FROM bridge_state WHERE kind=? AND endpoint=? AND key=?');
+    const read = db.prepare('UPDATE bridge_state SET updated_at=? WHERE kind=? AND endpoint=? AND key=? RETURNING value');
     const write = db.prepare(`INSERT INTO bridge_state(kind,endpoint,key,value,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(kind,endpoint,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`);
     const remove = db.prepare('DELETE FROM bridge_state WHERE kind=? AND endpoint=? AND key IN (?,?)');
@@ -56,9 +68,20 @@ export async function runBridge(flags: Flags): Promise<void> {
       UNION ALL
       SELECT 'batch:' || substr(key, 10) FROM bridge_state WHERE kind=? AND endpoint=? AND key GLOB 'complete:*' AND key != ?
     )`);
+    if (retentionDays > 0) {
+      const prune = db.prepare(`DELETE FROM bridge_state WHERE kind=? AND endpoint=? AND updated_at<?
+        AND key NOT GLOB 'namespace:*' AND key NOT GLOB 'batch:*' AND key NOT GLOB 'complete:*'`);
+      const expire = () => {
+        try { prune.run(...scope, Date.now() - retentionDays * DAY_MS); }
+        catch (error) { console.error(`bridge ${endpoint} 清理过期状态失败：${String(error)}`); }
+      };
+      expire();
+      cleanup = setInterval(expire, DAY_MS);
+      cleanup.unref();
+    }
     const state: AdapterState = {
       async read(key) {
-        const row = read.get(...scope, key) as { value: string } | undefined;
+        const row = read.get(Date.now(), ...scope, key) as { value: string } | undefined;
         return row && JSON.parse(row.value) as Json;
       },
       async write(key, value) { write.run(...scope, key, JSON.stringify(value), Date.now()); },
@@ -66,28 +89,31 @@ export async function runBridge(flags: Flags): Promise<void> {
     let backoff = 1_000;
     while (!stop.signal.aborted) {
       const connectedAt = Date.now();
-      await connect(url, token, endpoint, delivery, state, {
+      const code = await connect(url, token, endpoint, delivery, state, {
         received: id => { remove.run(...scope, `batch:${id}`, `complete:${id}`); },
         // A successor batch means the center has advanced its single active batch.
         started: id => { retire.run(...scope, ...scope, `complete:${id}`, ...scope, `complete:${id}`); },
       }, stop.signal);
-      if (stop.signal.aborted) break;
+      if (stop.signal.aborted || code === STREAM_REPLACED_CODE) break;
       if (Date.now() - connectedAt >= 30_000) backoff = 1_000;
       await delay(backoff, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
       backoff = Math.min(backoff * 2, 30_000);
     }
   } finally {
+    clearInterval(cleanup);
     process.off('SIGINT', shutdown);
     process.off('SIGTERM', shutdown);
-    closeCodexHost();
-    db.close();
+    try {
+      closeCodexHost();
+      db?.close();
+    } finally { release(); }
   }
 }
 
 async function connect(
   url: URL, token: string, endpoint: string, delivery: Delivery, state: AdapterState,
   progress: { started(id: string): void; received(id: string): void }, shutdown: AbortSignal,
-): Promise<void> {
+): Promise<number> {
   const ws = new WebSocket(url, {
     headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: 5_000, maxPayload: 1_048_576, perMessageDeflate: false,
   });
@@ -111,7 +137,6 @@ async function connect(
     if (signal.aborted) return;
     const address = { ack: batch.id, dispatchId: batch.dispatchId };
     const keepalive = setInterval(() => send({ type: 'keepalive', ...address }), 10_000);
-    let isolationFailed = false;
     const isolate = async (messages: string[], reason: string) => {
       const reqId = randomUUID();
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
@@ -121,7 +146,7 @@ async function connect(
           deadline.removeEventListener('abort', failed);
           if (isolation?.reqId === reqId) isolation = undefined;
           if (ok) resolve();
-          else { isolationFailed = true; reject(new Error('中心未确认隔离请求')); }
+          else reject(new Error('中心未确认隔离请求'));
         };
         const failed = () => done(false);
         isolation = { reqId, done };
@@ -137,7 +162,6 @@ async function connect(
       }, delivery.config, {
         endpoint, attempt: batch.attempt, now: new Date(), signal, state, isolate, resolveSecret: name => process.env[name],
       });
-      if (isolationFailed) throw new Error('中心未确认隔离请求');
       if (result.ok) await state.write(key, true);
       if (signal.aborted) return;
       if (!result.ok) log(result.error);
@@ -151,7 +175,6 @@ async function connect(
   }
 
   ws.on('error', error => { log(error.message); });
-  ws.on('close', code => { log(`连接关闭（${code}）`); life.abort(); });
   ws.on('ping', () => { heartbeat.refresh(); });
   ws.on('message', (raw, binary) => {
     try {
@@ -184,7 +207,15 @@ async function connect(
       });
     } catch (error) { log((error as Error).message); terminate(); }
   });
-  try { await new Promise<void>(resolve => { ws.once('close', () => resolve()); }); }
+  try {
+    return await new Promise<number>(resolve => {
+      ws.once('close', code => {
+        life.abort();
+        log(code === STREAM_REPLACED_CODE ? `连接已由另一接收端接管（${code}），桥接退出` : `连接关闭（${code}）`);
+        resolve(code);
+      });
+    });
+  }
   finally {
     clearTimeout(connected);
     clearTimeout(heartbeat);

@@ -14,6 +14,7 @@ interface CodexConfig extends SessionRouting {
 }
 
 const HOST_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'CODEX_HOME', 'OPENAI_API_KEY'];
+const TURN_CONFLICT = /active turn|turn .*in progress/i;
 let client: CodexClient | undefined;
 
 function host(ctx: DeliveryContext): CodexClient {
@@ -43,7 +44,7 @@ interface ThreadResult {
 function errorResult(error: unknown): Extract<SendResult, { ok: false }> {
   if (error instanceof AgentDeliveryError) return { ok: false, retryable: error.retryable, error: error.message };
   if (error instanceof CodexRpcError) {
-    const retryable = /active turn|turn .*in progress|busy|try again|retry|overloaded|no turn.*in progress/i.test(error.message)
+    const retryable = TURN_CONFLICT.test(error.message) || /busy|try again|retry|overloaded/i.test(error.message)
       || error.code === -32603;
     return { ok: false, retryable, error: `Codex App Server 请求失败（${error.code}）：${error.message}` };
   }
@@ -118,11 +119,12 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
               await refresh();
               continue;
             }
+            const steeringTurn = steer ? active : undefined;
             await progress.write(started, true);
             try {
-              if (steer && active) {
+              if (steeringTurn) {
                 const result = await invoke<{ turnId: string }>('turn/steer', {
-                  threadId, expectedTurnId: active, input, clientUserMessageId: marker,
+                  threadId, expectedTurnId: steeringTurn, input, clientUserMessageId: marker,
                 });
                 return { ok: true, providerId: result.turnId };
               }
@@ -134,11 +136,13 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
             } catch (error) {
               if (error instanceof CodexRpcError) {
                 await progress.write(started, false);
-                if (/active turn|turn .*in progress|busy/i.test(error.message)) {
+                const turnConflict = TURN_CONFLICT.test(error.message);
+                if (steeringTurn || turnConflict || /busy/i.test(error.message)) {
+                  if (steeringTurn && rpc.activeTurns.get(threadId) === steeringTurn) rpc.activeTurns.delete(threadId);
                   await refresh();
                   const running = rpc.activeTurns.get(threadId);
                   if (!steer && running) continue;
-                  if (steer && running !== active && ++conflicts <= 3) continue;
+                  if (((steer && running !== active) || (!steer && turnConflict)) && ++conflicts <= 3) continue;
                 }
               }
               throw error;

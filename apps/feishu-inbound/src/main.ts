@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import * as lark from '@larksuiteoapi/node-sdk';
 import { feishuMessageFromEvent, resolveReplySecret, startFeishuInbound } from '@notify-hub/adapters';
 import { MessageClient } from '@notify-hub/core';
-import { acquireInstanceLock } from './lock.ts';
+import { acquireInstanceLock } from '../../shared/instance-lock.ts';
 
 const baseUrl = process.env.NOTIFS_BASE_URL ?? 'http://127.0.0.1:7710';
 const token = process.env.NOTIFS_TOKEN;
@@ -23,7 +23,7 @@ if (!token) throw new Error('缺少 NOTIFS_TOKEN（入站身份凭据）');
 
 const lockId = createHash('sha256').update(appId ?? verificationToken ?? 'feishu-http').digest('hex').slice(0, 16);
 const lockPath = process.env.FEISHU_LOCK_FILE ?? join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `notifs-feishu-${lockId}.lock`);
-const releaseLock = acquireInstanceLock(lockPath);
+const releaseLock = acquireInstanceLock(lockPath, '飞书 bridge');
 process.on('exit', releaseLock);
 
 const client = new MessageClient({ baseUrl, token });

@@ -49,7 +49,7 @@ webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}
 
 中心送出 `{"type":"batch","id":"…","endpoint":"…","dispatchId":"…","attempt":1,"messages":[…]}`。接收程序按批次 `id` 去重，可靠接管后回复 `{"ack":"<id>","dispatchId":"<当次 dispatchId>","ok":true}`。拒绝时发 `ok:false`，可用 `retryable:false` 把批次保留为 held。超时或断连后重投保留同一批次 ID，并使用新的 `dispatchId`。离线期间继续接收发布并积攒，连接建立后恢复推送；空闲连接通过 WebSocket ping/pong 保活。凭据轮换或身份停用会断开该身份的连接。
 
-长任务每 10 秒发送 `{"type":"keepalive","ack":"<id>","dispatchId":"…"}`，续期当前 15 秒回执窗口。接收端可发送 `{"type":"isolate","reqId":"…","ack":"<id>","dispatchId":"…","messages":["<消息 ID>"],"reason":"…"}`，等待同一 `reqId` 的 `isolated` 成功回复后继续。暂停或回执超时时，中心发 `cancel` 帧，带当次 `ack`、`dispatchId`。中心提交成功回执后发 `{"type":"received","ack":"<id>"}`，接收端可据此清理批次进度。
+长任务每 10 秒发送 `{"type":"keepalive","ack":"<id>","dispatchId":"…"}`，续期当前 30 秒回执窗口。接收端可发送 `{"type":"isolate","reqId":"…","ack":"<id>","dispatchId":"…","messages":["<消息 ID>"],"reason":"…"}`，等待同一 `reqId` 的 `isolated` 成功回复后继续。暂停或回执超时时，中心发 `cancel` 帧，带当次 `ack`、`dispatchId`。中心提交成功回执后发 `{"type":"received","ack":"<id>"}`，接收端可据此清理批次进度。
 
 ### 远端适配器桥接
 
@@ -63,7 +63,9 @@ notifs bridge \
   --state-db ~/.local/share/notifs-bridge/state.db
 ```
 
-宿主地址、凭据和 Codex 可执行文件都由桥接设备提供。桥接断线自动重连，按中心地址、目标和适配器保存本地状态，使用中心确认清理批次进度。确认帧丢失时，相同批次重投会复用接管结果。中心推送后继批次时，桥接会清理上一批已完成的本地记录。默认数据库位于 `$XDG_DATA_HOME/notifs-bridge/state.db`，未设置时使用 `~/.local/share/notifs-bridge/state.db`。
+宿主地址、凭据和 Codex 可执行文件都由桥接设备提供。`--server` 支持反代前缀，例如 `/notifs/api/streams`，由反代将请求转到中心的 `/api/streams`。桥接凭据使用 `NOTIFS_TOKEN` 环境变量。
+
+同一运行目录内，相同中心地址和目标只允许一个桥接进程启动。普通断线自动重连，收到连接接管关闭码 `4000` 时记录原因并退出。桥接按中心地址、目标和适配器保存本地状态。确认帧丢失时，相同批次重投会复用接管结果。中心推送后继批次时，桥接会清理上一批已完成的记录。状态读取会更新最后访问时间。桥接在启动和运行期间每天清理超过 `NOTIFS_RETENTION_DAYS` 的旧会话和父消息映射，默认 30 天，设为 `0` 停用。命名空间、未完成批次进度和等待确认的记录继续保留。默认数据库位于 `$XDG_DATA_HOME/notifs-bridge/state.db`，未设置时使用 `~/.local/share/notifs-bridge/state.db`。
 
 浏览器面板跨域访问时，在中心设置逗号分隔的 `NOTIFS_CORS_ORIGINS`，例如 `http://localhost:5173,https://panel.example`。默认关闭 CORS。启用时 HTTP 只对允许的 Origin 开放跨域，带 Origin 的 WebSocket 握手也按同一名单校验。HTTP 和 WebSocket 仍各自验证身份凭据。
 
