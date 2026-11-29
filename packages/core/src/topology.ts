@@ -16,6 +16,9 @@ export function validateSubscription(spec: SubscriptionSpec): void {
     if (rule.op === 'exists' && typeof rule.value !== 'boolean') throw new MessagingError('invalid_input', 'exists 条件要求布尔值');
     if (rule.op === 'in' && !Array.isArray(rule.value)) throw new MessagingError('invalid_input', 'in 条件要求数组');
     if (['gt', 'lt'].includes(rule.op) && typeof rule.value !== 'number') throw new MessagingError('invalid_input', '数值比较要求数字');
+    if ((rule.op === 'prefix' || rule.op === 'contains') && (typeof rule.value !== 'string' || !rule.value.length)) {
+      throw new MessagingError('invalid_input', `${rule.op} 条件要求非空字符串`);
+    }
   }
 }
 
@@ -24,8 +27,8 @@ const portable = new Map<string, Set<string>>(Object.entries({
   local: ['prefix', 'logOnly'],
   stream: [],
   webhook: [],
-  opencode: ['session', 'session_mode', 'delivery', 'resume', 'user_prompt', 'headers_env', 'reply_secret_env'],
-  codex: ['thread', 'session_mode', 'delivery', 'cwd', 'user_prompt', 'reply_secret_env'],
+  opencode: ['session', 'session_mode', 'session_key', 'session_key_scope', 'delivery', 'resume', 'user_prompt', 'headers_env', 'reply_secret_env'],
+  codex: ['thread', 'session_mode', 'session_key', 'session_key_scope', 'delivery', 'cwd', 'user_prompt', 'reply_secret_env'],
   feishu: ['msgType', 'mentions'],
   'feishu-app': ['receiveId', 'receiveIdType', 'msgType', 'maxCardChars', 'replyPolicy', 'replySecretEnv', 'appIdSecret', 'appSecretSecret'],
   bark: ['group', 'sound', 'level'],

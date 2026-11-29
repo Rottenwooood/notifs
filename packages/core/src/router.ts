@@ -1,16 +1,8 @@
-import type { Json, MessageInput, SubscriptionSpec } from '@notify-hub/contracts';
+import { readPath, type Json, type MessageInput, type SubscriptionSpec } from '@notify-hub/contracts';
 
 function glob(pattern: string): (value: string) => boolean {
   const expression = new RegExp(`^${pattern.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
   return value => expression.test(value);
-}
-function path(content: Json, field: string): unknown {
-  let value: unknown = content;
-  for (const key of field.split('.')) {
-    if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) return undefined;
-    value = (value as Record<string, unknown>)[key];
-  }
-  return value;
 }
 function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -31,7 +23,7 @@ export class MessageRouter {
         matchesSource: glob(spec.source),
         matchesType: glob(spec.type),
         conditions: spec.all.map(p => content => {
-          const v = path(content, p.field);
+          const v = readPath(content, p.field);
           switch (p.op) {
             case 'exists': return (v !== undefined) === p.value;
             case 'eq': return equal(v, p.value);
@@ -39,6 +31,9 @@ export class MessageRouter {
             case 'in': return Array.isArray(p.value) && p.value.some(x => equal(x, v));
             case 'gt': return typeof v === 'number' && typeof p.value === 'number' && v > p.value;
             case 'lt': return typeof v === 'number' && typeof p.value === 'number' && v < p.value;
+            case 'prefix': return typeof v === 'string' && typeof p.value === 'string' && v.startsWith(p.value);
+            case 'contains': return typeof v === 'string' && typeof p.value === 'string' && v.includes(p.value);
+            case 'has': return Array.isArray(v) && v.some(x => equal(x, p.value));
           }
         }),
       };

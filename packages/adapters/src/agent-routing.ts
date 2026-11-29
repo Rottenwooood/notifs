@@ -1,10 +1,29 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { AdapterState, ReplyHandle, MessageBatch, DeliveryContext, SendResult } from '@notify-hub/contracts';
+import { readPath, type AdapterState, type ReplyHandle, type MessageBatch, type DeliveryContext, type SendResult } from '@notify-hub/contracts';
 import { messageReply, resolveReplySecret, verifyReply } from './reply.ts';
 import { openBatchState } from './batch-state.ts';
 
-export const SESSION_MODES = ['fixed', 'thread', 'chat', 'batch'] as const;
-export type SessionMode = typeof SESSION_MODES[number];
+const SESSION_MODES = ['fixed', 'thread', 'chat', 'batch', 'key'] as const;
+export interface SessionRouting {
+  session_mode?: typeof SESSION_MODES[number];
+  session_key?: string;
+  session_key_scope?: 'per_source' | 'shared';
+  reply_secret_env?: string;
+}
+
+export function validateSessionRouting(config: Record<string, unknown>): string | undefined {
+  const { session_mode: mode, session_key: key, session_key_scope: scope, reply_secret_env: secretEnv } = config;
+  if (mode !== undefined && !SESSION_MODES.some(value => value === mode)) return `session_mode 取 ${SESSION_MODES.join('、')}`;
+  if (secretEnv !== undefined && typeof secretEnv !== 'string') return 'reply_secret_env 必须为字符串';
+  if (mode !== 'key') {
+    if (key !== undefined || scope !== undefined) return 'session_key 和 session_key_scope 只用于 key 模式';
+    return;
+  }
+  if (typeof key !== 'string' || key.length > 200 || !/^(?:source|type|content(?:\.[^.]+)*)$/.test(key)) {
+    return 'key 模式要求 session_key 为 source、type 或 content 下的点路径';
+  }
+  if (scope !== undefined && scope !== 'per_source' && scope !== 'shared') return 'session_key_scope 取 per_source 或 shared';
+}
 export class AgentDeliveryError extends Error {
   constructor(message: string, readonly retryable = false) { super(message); }
 }
@@ -25,15 +44,39 @@ interface RoutedBatch {
   batch: MessageBatch;
 }
 
-async function groupBatch(batch: MessageBatch, mode: SessionMode, ctx: DeliveryContext, secret: string): Promise<RoutedBatch[]> {
+async function groupBatch(batch: MessageBatch, routing: SessionRouting, ctx: DeliveryContext): Promise<RoutedBatch[]> {
+  const mode = routing.session_mode ?? 'fixed';
   if (mode === 'fixed' || mode === 'batch') return [{ key: mode === 'fixed' ? mode : JSON.stringify([mode, batch.id]), batch }];
+  const groups = new Map<string, MessageBatch['messages']>();
+  const add = (key: string, message: MessageBatch['messages'][number]) => {
+    const group = groups.get(key);
+    if (group) group.push(message);
+    else groups.set(key, [message]);
+  };
+  const result = () => [...groups].map(([key, messages]) => ({ key, batch: { ...batch, messages } }));
+  const isolate = async (id: string, reason: string) => {
+    if (!ctx.isolate) throw new AgentDeliveryError(reason);
+    await ctx.isolate([id], reason);
+  };
+  if (mode === 'key') {
+    for (const message of batch.messages) {
+      const { source, type, content } = message;
+      const value = readPath({ source, type, content }, routing.session_key!);
+      const key = typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+        ? String(value) : '';
+      if (!key || Buffer.byteLength(key) > 256) await isolate(message.id, '消息缺少有效的 session_key');
+      else add(JSON.stringify(routing.session_key_scope === 'shared' ? ['key-shared', key] : ['key', source, key]), message);
+    }
+    return result();
+  }
+  const secret = resolveReplySecret(ctx.resolveSecret, routing.reply_secret_env);
+  if (!secret) throw new AgentDeliveryError('按回复分流需要配置 ' + (routing.reply_secret_env ?? 'NOTIFS_REPLY_SECRET'));
   const state = ctx.state;
   const messages: { message: MessageBatch['messages'][number]; reply: ReplyHandle }[] = [];
   for (const message of batch.messages) {
     const reply = verifyReply(messageReply(message.content), secret);
     if (reply) messages.push({ message, reply });
-    else if (ctx.isolate) await ctx.isolate([message.id], '按会话分流需要有效的 content.reply');
-    else throw new AgentDeliveryError('按会话分流需要有效的 content.reply');
+    else await isolate(message.id, '按会话分流需要有效的 content.reply');
   }
   const aliasFor = (reply: ReplyHandle, id: string) => JSON.stringify([reply.channel, reply.chat_key, id]);
   const coordinates = new Map(messages.map(({ reply }) => [aliasFor(reply, reply.message_key), reply]));
@@ -59,25 +102,22 @@ async function groupBatch(batch: MessageBatch, mode: SessionMode, ctx: DeliveryC
     roots.set(alias, root);
     return root;
   }
-  const groups = new Map<string, MessageBatch['messages']>();
   for (const { message, reply } of messages) {
     const { channel, chat_key } = reply;
     let root: string | null;
     try { root = mode === 'thread' ? await resolveRoot(reply, new Set()) : null; }
     catch (error) {
-      if (!(error instanceof AgentDeliveryError) || !ctx.isolate) throw error;
-      await ctx.isolate([message.id], error.message);
+      if (!(error instanceof AgentDeliveryError)) throw error;
+      await isolate(message.id, error.message);
       continue;
     }
     const key = JSON.stringify([mode, channel, chat_key, root]);
-    let group = groups.get(key);
-    if (!group) groups.set(key, group = []);
-    group.push(message);
+    add(key, message);
   }
   for (const [alias, root] of roots) {
     if (await state?.read(`tree:${alias}`) !== root) await state?.write(`tree:${alias}`, root);
   }
-  return [...groups].map(([key, messages]) => ({ key, batch: { ...batch, messages } }));
+  return result();
 }
 
 interface SessionHost {
@@ -89,13 +129,12 @@ interface SessionHost {
 
 /** One consumer per endpoint serializes session creation and batch progress. */
 export async function deliverAgentBatch(
-  batch: MessageBatch, ctx: DeliveryContext, mode: SessionMode, secretEnv: string | undefined, host: SessionHost,
+  batch: MessageBatch, ctx: DeliveryContext, routing: SessionRouting, host: SessionHost,
 ): Promise<SendResult> {
   try {
+    const mode = routing.session_mode ?? 'fixed';
     if (mode !== 'fixed' && !ctx.state) throw new AgentDeliveryError('动态会话需要持久化适配器状态');
-    const secret = mode === 'thread' || mode === 'chat' ? resolveReplySecret(ctx.resolveSecret, secretEnv) : undefined;
-    if ((mode === 'thread' || mode === 'chat') && !secret) throw new AgentDeliveryError('按回复分流需要配置 ' + (secretEnv ?? 'NOTIFS_REPLY_SECRET'));
-    const groups = await groupBatch(batch, mode, ctx, secret ?? '');
+    const groups = await groupBatch(batch, routing, ctx);
     const progress = await openBatchState(ctx.state, batch.id);
     let providerId: string | undefined;
     for (const group of groups) {

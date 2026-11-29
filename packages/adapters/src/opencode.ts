@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
 import { validateWebhook } from './webhook.ts';
 import { messageMetadata, renderAgentMessages, renderUserPrompt } from './agent-message.ts';
-import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
+import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, validateSessionRouting, type SessionRouting } from './agent-routing.ts';
 
 const SESSION_ID = /^ses[\w-]+$/;
 /** OpenCode 2.x: the host owns the model, agent and permissions. */
@@ -10,15 +10,15 @@ export function validateOpenCode(config: unknown): {ok:true} | {ok:false;error:s
   const validation = validateWebhook(config);
   if (!validation.ok) return validation;
   const c = config as Record<string, unknown>;
+  const routingError = validateSessionRouting(c);
+  if (routingError) return { ok: false, error: routingError };
   const mode = c.session_mode ?? 'fixed';
-  if (!SESSION_MODES.includes(mode as SessionMode) ||
-      (mode === 'fixed' ? typeof c.session !== 'string' || !SESSION_ID.test(c.session) : c.session !== undefined) ||
+  if ((mode === 'fixed' ? typeof c.session !== 'string' || !SESSION_ID.test(c.session) : c.session !== undefined) ||
       (c.resume !== undefined && typeof c.resume !== 'boolean') ||
       (c.delivery !== undefined && c.delivery !== 'steer' && c.delivery !== 'queue') ||
       (c.headers_env !== undefined && typeof c.headers_env !== 'string') ||
-      (c.user_prompt !== undefined && typeof c.user_prompt !== 'boolean') ||
-      (c.reply_secret_env !== undefined && typeof c.reply_secret_env !== 'string')) {
-    return {ok:false,error:'opencode 的 session_mode 取 fixed（要求 session）、thread、chat 或 batch；检查 delivery、resume、user_prompt 和凭据变量'};
+      (c.user_prompt !== undefined && typeof c.user_prompt !== 'boolean')) {
+    return {ok:false,error:'opencode 的 fixed 模式要求 session；检查 delivery、resume、user_prompt 和凭据变量'};
   }
   return {ok:true};
 }
@@ -49,7 +49,7 @@ export async function deliverOpenCode(
     const failure = (response: Response) => new AgentDeliveryError(
       `OpenCode HTTP ${response.status}`, response.status >= 500 || response.status === 429 || response.status === 409,
     );
-    return await deliverAgentBatch(batch, ctx, (config.session_mode ?? 'fixed') as SessionMode, config.reply_secret_env as string | undefined, {
+    return await deliverAgentBatch(batch, ctx, config as SessionRouting, {
       scope, fixed: config.session as string | undefined,
       async create(groupKey) {
         const title = await agentSessionLabel(ctx.state!, scope, groupKey);

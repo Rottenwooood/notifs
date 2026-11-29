@@ -4,6 +4,14 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export const JsonValueSchema: z.ZodType<Json> = z.lazy(() => z.union([
   z.null(), z.boolean(), z.number().finite(), z.string(), z.array(JsonValueSchema), z.record(JsonValueSchema),
 ]));
+export function readPath(input: unknown, field: string): unknown {
+  let value = input;
+  for (const key of field.split('.')) {
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) return undefined;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
 export const MessageSchema = z.object({ type: z.string().min(1).max(200), content: JsonValueSchema }).strict();
 export type MessageInput = z.infer<typeof MessageSchema>;
 const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/);
@@ -39,7 +47,7 @@ export const EndpointSchema = z.object({
 export type EndpointSpec = z.infer<typeof EndpointSchema>;
 export const PredicateSchema = z.object({
   field: z.string().min(1).max(200),
-  op: z.enum(['eq', 'ne', 'in', 'exists', 'gt', 'lt']),
+  op: z.enum(['eq', 'ne', 'in', 'exists', 'gt', 'lt', 'prefix', 'contains', 'has']),
   value: JsonValueSchema,
 }).strict();
 export const SubscriptionSchema = z.object({

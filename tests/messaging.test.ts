@@ -22,6 +22,28 @@ function setup(limits = {}) {
 }
 
 describe('统一消息内核', () => {
+  it('匹配字符串前缀、子串及结构化数组成员，并验证拓扑中的参数', () => {
+    const f = setup();
+    f.endpoint('alice', { delivery: { kind: 'stream' } });
+    const all = [
+      { field: 'text', op: 'prefix', value: '/code ' },
+      { field: 'text', op: 'contains', value: 'URGENT' },
+      { field: 'labels', op: 'has', value: { tag: 'bug', priority: 1 } },
+    ];
+    f.subscribe('jobs', 'alice', { all });
+    expect(f.publish({ text: '/code URGENT', labels: [{ priority: 1, tag: 'bug' }] }).recipients).toEqual(['alice']);
+    for (const content of [
+      { text: 'x /code URGENT', labels: [{ priority: 1, tag: 'bug' }] },
+      { text: '/code urgent', labels: [{ priority: 1, tag: 'bug' }] },
+      { text: '/code URGENT', labels: { priority: 1, tag: 'bug' } },
+    ]) expect(() => f.publish(content)).toThrow('没有匹配的订阅');
+    const blueprint = f.admin('topology.export') as TopologyBlueprint;
+    expect(blueprint.subscriptions[0]!.all).toEqual(all);
+    expect(f.admin('topology.apply', { blueprint, dry_run: true })).toMatchObject({ updated_subscriptions: [] });
+    for (const op of ['prefix', 'contains']) expect(() => f.subscribe('bad', 'alice', {
+      all: [{ field: 'text', op, value: '' }],
+    })).toThrow('非空字符串');
+  });
   it('拓扑预演和实际应用使用同一校验，原子创建并可幂等重跑', () => {
     const f = setup();
     const blueprint = {

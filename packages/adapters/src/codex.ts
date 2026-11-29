@@ -3,14 +3,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
 import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
 import { renderAgentMessages, renderUserPrompt } from './agent-message.ts';
-import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, SESSION_MODES, type SessionMode } from './agent-routing.ts';
+import { AgentDeliveryError, agentSessionLabel, deliverAgentBatch, validateSessionRouting, type SessionRouting } from './agent-routing.ts';
 import { CodexClient, CodexRpcError } from './codex-client.ts';
 
-interface CodexConfig {
-  session_mode?: SessionMode;
+interface CodexConfig extends SessionRouting {
   thread?: string;
   cwd?: string;
-  reply_secret_env?: string;
   user_prompt?: boolean;
   delivery?: 'queue' | 'steer';
 }
@@ -57,7 +55,7 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
     const rpc = host(ctx);
     const scope = JSON.stringify([ctx.resolveSecret('NOTIFS_CODEX_BIN'), ctx.resolveSecret('CODEX_HOME'), config.cwd]);
     const invoke = <T>(method: string, params: object) => rpc.call<T>(method, params, ctx.signal);
-    return await deliverAgentBatch(batch, ctx, config.session_mode ?? 'fixed', config.reply_secret_env, {
+    return await deliverAgentBatch(batch, ctx, config, {
       scope, fixed: config.thread,
       async create(groupKey) {
         try {
@@ -157,14 +155,14 @@ export const codexAdapter: DeliveryAdapter = {
   validateConfig(value) {
     const config = value as CodexConfig | null;
     if (!config || typeof config !== 'object' || Array.isArray(config)) return { ok: false, error: 'codex 配置必须为对象' };
+    const routingError = validateSessionRouting(config as Record<string, unknown>);
+    if (routingError) return { ok: false, error: routingError };
     const mode = config.session_mode ?? 'fixed';
-    if (!SESSION_MODES.includes(mode) ||
-      (mode === 'fixed' ? typeof config.thread !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(config.thread) : config.thread !== undefined) ||
+    if ((mode === 'fixed' ? typeof config.thread !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(config.thread) : config.thread !== undefined) ||
       (config.cwd !== undefined && (typeof config.cwd !== 'string' || !isAbsolute(config.cwd))) ||
       (config.user_prompt !== undefined && typeof config.user_prompt !== 'boolean') ||
-      (config.reply_secret_env !== undefined && typeof config.reply_secret_env !== 'string') ||
       (config.delivery !== undefined && config.delivery !== 'queue' && config.delivery !== 'steer')) {
-      return { ok: false, error: 'codex 的 session_mode 取 fixed（要求 thread）、thread、chat 或 batch；cwd 为绝对路径，delivery 取 queue 或 steer' };
+      return { ok: false, error: 'codex 的 fixed 模式要求 thread，cwd 为绝对路径，delivery 取 queue 或 steer' };
     }
     if (config.delivery === 'steer' && !config.user_prompt) return { ok: false, error: 'turn/steer 仅接受显式配置的用户提示词' };
     return { ok: true };

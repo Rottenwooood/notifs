@@ -18,6 +18,8 @@
 
 `name` 标识目标，`owner` 指定身份，`delivery` 必填；没有默认领取模式。同一个身份可拥有多个目标。通知渠道、程序回调和 agent 会话都只是不同的适配器配置。
 
+订阅 `all` 里的 `field` 从消息的 `content` 按点路径读取。`prefix` 和 `contains` 分别匹配字符串前缀和子串，配置值需要非空字符串，匹配区分大小写。`has` 匹配数组成员，支持 JSON 值和结构相等。例如 `{"field":"text","op":"prefix","value":"/code "}` 或 `{"field":"labels","op":"has","value":"bug"}`。
+
 | kind | config | 中心执行 |
 | --- | --- | --- |
 | webhook | `{"url":"http://host/messages","headers":{}}` | POST 完整批次；2xx 接管 |
@@ -49,7 +51,9 @@ webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}
 
 ## agent 宿主的两个边界
 
-Codex 与 OpenCode 共用 `session_mode` 的四种路由。Codex 固定模式使用 `thread`，动态模式可用 `cwd` 指定宿主绝对工作目录。服务环境设置 `NOTIFS_CODEX_BIN` 为 Codex 可执行文件的绝对路径，可用 `CODEX_HOME` 指定宿主配置和线程数据目录。服务启动独立 App Server，以本机 stdio JSON-RPC 连接。宿主进程继承基本环境及 OpenAI 凭据；自定义宿主所需环境变量可由服务管理员用 `NOTIFS_CODEX_FORWARD_ENV` 指定名称。
+Codex 与 OpenCode 共用 `fixed`、`thread`、`chat`、`batch`、`key` 五种 `session_mode`。`key` 需要 `session_key`，例如 `content.task.id`、`source` 或 `type`。键接受非空字符串、有限数字或布尔值，转为字符串后最多 256 个 UTF-8 字节。缺失或无效键的消息单独隔离。默认 `session_key_scope: "per_source"`，相同业务键在不同发送身份下使用独立会话。设为 `"shared"` 后，同一目标内的各来源可以凭相同键续接同一会话，仅在订阅限定了参与者时使用。
+
+Codex 固定模式使用 `thread`，动态模式可用 `cwd` 指定宿主绝对工作目录。服务环境设置 `NOTIFS_CODEX_BIN` 为 Codex 可执行文件的绝对路径，可用 `CODEX_HOME` 指定宿主配置和线程数据目录。服务启动独立 App Server，以本机 stdio JSON-RPC 连接。宿主进程继承基本环境及 OpenAI 凭据；自定义宿主所需环境变量可由服务管理员用 `NOTIFS_CODEX_FORWARD_ENV` 指定名称。
 
 Codex 默认经 `turn/start.toolOutput` 投递不可信数据。只有可信入口才可启用 `user_prompt:true`。此时默认等待当前轮结束，配置 `delivery:"steer"` 会在轮 ID 匹配时追加到当前轮。App Server 返回接管后中心确认批次；Agent 如需回发，仍显式调用 notifs。该连接没有交互审批界面；任务所需权限由 Codex 宿主配置。
 
