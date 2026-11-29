@@ -41,7 +41,7 @@ export async function deliverOpenCode(
       const timeout = AbortSignal.timeout(10_000);
       return fetch(scope + path, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: { ...headers as Record<string, string>, 'content-type': 'application/json' },
+        headers: { ...headers as Record<string, string>, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error',
         signal: ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout,
       });
@@ -53,7 +53,7 @@ export async function deliverOpenCode(
       scope, fixed: config.session as string | undefined,
       async create(groupKey) {
         const title = await agentSessionLabel(ctx.state!, scope, groupKey);
-        const list = await call(`/api/session?search=${title}`);
+        const list = await call(`/api/session?search=${encodeURIComponent(title)}`);
         if (!list.ok) throw failure(list);
         const found = (await list.json() as { data?: { id: string; title: string }[] }).data?.find(session => session.title === title);
         if (found && SESSION_ID.test(found.id)) return found.id;

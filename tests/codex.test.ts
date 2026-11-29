@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DeliveryContext, Json, MessageBatch } from '@notify-hub/contracts';
 import { closeCodexHost, deliverBatch } from '@notify-hub/adapters';
+vi.mock('node:timers/promises', () => ({
+  setTimeout: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
+}));
 
 const rpc = vi.hoisted(() => vi.fn<(method: string, params: Record<string, unknown>) => Promise<unknown>>());
 vi.mock('../packages/adapters/src/codex-client.ts', () => ({
@@ -13,7 +16,29 @@ vi.mock('../packages/adapters/src/codex-client.ts', () => ({
     close() { this.closed = true; }
   },
 }));
-afterEach(() => { closeCodexHost(); rpc.mockReset(); });
+afterEach(() => { closeCodexHost(); rpc.mockReset(); vi.useRealTimers(); });
+
+it('排队的可信消息等待超过十五分钟仍在同一次投递中', async () => {
+  vi.useFakeTimers();
+  let active = true;
+  rpc.mockImplementation(async method => {
+    if (method === 'thread/resume') return { thread: { id: 'thread-id', turns: [{ id: 'running', status: 'inProgress' }] } };
+    if (method === 'thread/read') return { thread: { status: { type: active ? 'active' : 'idle' } } };
+    if (method === 'turn/start') return { turn: { id: 'next-turn' } };
+    throw new Error(method);
+  });
+  const batch: MessageBatch = { id: 'busy', endpoint: 'codex', lease: 'lease', lease_until: 0, attempt: 1,
+    messages: [{ id: 'm', source: 'sender', type: 'job', content: '/command do work', received_at: new Date(0).toISOString() }] };
+  const ctx = { endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex' };
+  let settled = false;
+  const delivery = deliverBatch('codex', batch, { thread: 'thread-id', user_prompt: true }, ctx).then(result => { settled = true; return result; });
+  await vi.advanceTimersByTimeAsync(16 * 60_000);
+  expect(settled).toBe(false);
+  expect(rpc.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
+  active = false;
+  await vi.advanceTimersByTimeAsync(5000);
+  await expect(delivery).resolves.toMatchObject({ ok: true });
+});
 
 it('Codex 创建的线程先落盘命名，映射写入失败后按名字恢复并只接管一次', async () => {
   let named: string | undefined;

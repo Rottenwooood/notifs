@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
 import type { DeliveryAdapter, DeliveryContext, MessageBatch, SendResult } from '@notify-hub/contracts';
 import { renderAgentMessages, renderUserPrompt } from './agent-message.ts';
@@ -37,7 +38,7 @@ interface ThreadResult {
   thread: {
     id: string;
     status: { type: string };
-    turns: { id: string; status: string; items: { type: string; output?: unknown; content?: unknown }[] }[];
+    turns: { id: string; status: string; items: { type: string; output?: unknown; content?: unknown; clientId?: string }[] }[];
   };
 }
 
@@ -79,40 +80,62 @@ async function deliverCodex(batch: MessageBatch, config: CodexConfig, ctx: Deliv
         const started = `submitted:${marker}`;
         try {
           if (!rpc.loaded.has(threadId)) {
-            const { thread } = await invoke<ThreadResult>('thread/resume', { threadId, excludeTurns: true });
+            const { thread } = await invoke<ThreadResult>('thread/resume', { threadId, excludeTurns: false });
             rpc.loaded.add(thread.id);
+            const active = thread.turns?.find(turn => turn.status === 'inProgress');
+            if (active) rpc.activeTurns.set(threadId, active.id);
           }
           if (await progress.read(started) === true) {
-            const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
-            const turns = thread.turns ?? [];
-            const found = turns.find(turn => turn.items?.some(item =>
-              (item.type === 'functionCallOutput' && JSON.stringify(item.output)?.includes(marker)) ||
-              (item.type === 'userMessage' && JSON.stringify(item.content)?.includes(marker)),
-            ));
-            if (found) return { ok: true, providerId: found.id };
-            if (thread.status.type === 'active') throw new AgentDeliveryError('等待 Codex 确认上一次提交', true);
+            let confirmed = false;
+            while (!confirmed) {
+              const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+              const turns = thread.turns ?? [];
+              const found = turns.find(turn => turn.items?.some(item =>
+                (item.type === 'functionCallOutput' && JSON.stringify(item.output)?.includes(marker)) ||
+                (item.type === 'userMessage' && item.clientId === marker),
+              ));
+              if (found) return { ok: true, providerId: found.id };
+              confirmed = thread.status.type !== 'active';
+              if (!confirmed) await delay(5000, undefined, { signal: ctx.signal });
+            }
           }
           const userPrompt = config.user_prompt === true;
-          const text = `[${marker}]\n${userPrompt ? renderUserPrompt(group) : renderAgentMessages(group)}`;
+          const text = userPrompt ? renderUserPrompt(group) : `[${marker}]\n${renderAgentMessages(group)}`;
           const input = userPrompt ? [{ type: 'text', text }] : [];
-          const active = rpc.activeTurns.get(threadId);
-          if (userPrompt && config.delivery !== 'steer' && active) throw new AgentDeliveryError('等待 Codex 当前轮次结束', true);
-          await progress.write(started, true);
-          try {
-            if (userPrompt && active) {
-              const result = await invoke<{ turnId: string }>('turn/steer', {
-                threadId, expectedTurnId: active, input, clientUserMessageId: marker,
+          while (userPrompt && config.delivery !== 'steer' && rpc.activeTurns.has(threadId)) {
+            await delay(5000, undefined, { signal: ctx.signal });
+            const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+            if (thread.status.type !== 'active') rpc.activeTurns.delete(threadId);
+          }
+          for (;;) {
+            const active = rpc.activeTurns.get(threadId);
+            await progress.write(started, true);
+            try {
+              if (userPrompt && active) {
+                const result = await invoke<{ turnId: string }>('turn/steer', {
+                  threadId, expectedTurnId: active, input, clientUserMessageId: marker,
+                });
+                return { ok: true, providerId: result.turnId };
+              }
+              const result = await invoke<{ turn: { id: string } }>('turn/start', {
+                threadId, input,
+                ...(userPrompt ? { clientUserMessageId: marker } : { toolOutput: { name: 'notifs_message', output: text, retain: true } }),
               });
-              return { ok: true, providerId: result.turnId };
+              return { ok: true, providerId: result.turn.id };
+            } catch (error) {
+              if (error instanceof CodexRpcError) {
+                await progress.write(started, false);
+                if (/active turn|turn .*in progress|busy|no turn.*in progress/i.test(error.message)) {
+                  await delay(5000, undefined, { signal: ctx.signal });
+                  const { thread } = await invoke<ThreadResult>('thread/read', { threadId, includeTurns: true });
+                  const running = thread.turns?.find(turn => turn.status === 'inProgress');
+                  if (running) rpc.activeTurns.set(threadId, running.id);
+                  else rpc.activeTurns.delete(threadId);
+                  continue;
+                }
+              }
+              throw error;
             }
-            const result = await invoke<{ turn: { id: string } }>('turn/start', {
-              threadId, input,
-              ...(userPrompt ? { clientUserMessageId: marker } : { toolOutput: { name: 'notifs_message', output: text, retain: true } }),
-            });
-            return { ok: true, providerId: result.turn.id };
-          } catch (error) {
-            if (error instanceof CodexRpcError) await progress.write(started, false);
-            throw error;
           }
         } catch (error) { return errorResult(error); }
       },

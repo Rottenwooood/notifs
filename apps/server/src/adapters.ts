@@ -54,6 +54,7 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         });
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);
+        lease = undefined;
         if (result.ok && state) await state.remove(`batch:${batch.id}`).catch(onError);
         if (!result.ok) onError(new Error(`${endpoint} 不可重试的投递错误：${result.error}；批次已保留为 held`));
         backoff = 0;

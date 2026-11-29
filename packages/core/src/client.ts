@@ -11,6 +11,7 @@ const routes: Record<string, [string, string]> = {
   'identities.enable': ['POST', '/api/identities/enable'],
   'endpoints.put': ['PUT', '/api/endpoints'], 'endpoints.list': ['GET', '/api/endpoints'],
   'endpoints.resume': ['POST', '/api/endpoints/resume'],
+  'endpoints.remove': ['POST', '/api/endpoints/remove'],
   'subscriptions.put': ['PUT', '/api/subscriptions'], 'subscriptions.list': ['GET', '/api/subscriptions'],
   'topology.export': ['POST', '/api/topology/export'], 'topology.apply': ['POST', '/api/topology/apply'],
   'maintenance.prune': ['POST', '/api/maintenance/prune'],
@@ -76,9 +77,6 @@ export class MessageClient {
       body = pub.message;
       if (pub.options.id) headers['idempotency-key'] = pub.options.id;
       if (pub.options.to) headers['x-notifs-to'] = pub.options.to.join(',');
-    } else if (operation === 'endpoints.remove') {
-      const { endpoint, ...options } = input as { endpoint: string; force?: boolean };
-      route = ['DELETE', `/api/endpoints/${encodeURIComponent(endpoint)}`]; body = options;
     } else if (operation === 'subscriptions.remove') {
       route = ['DELETE', `/api/subscriptions/${encodeURIComponent((input as { name: string }).name)}`]; body = undefined;
     } else if (operation === 'inspect') {

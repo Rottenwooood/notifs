@@ -32,6 +32,13 @@ async function fixture() {
 }
 
 describe('Worker / HTTP / IPC', () => {
+  it('目标移除以 POST 正文携带含斜杠的名字与 force', async () => {
+    const f = await fixture(), admin = f.client(false, 'admin');
+    await admin.call('endpoints.put', { name: 'qa/agent', owner: 'agent', delivery: { kind: 'stream' } });
+    await admin.call('subscriptions.put', { name: 'qa', endpoint: 'qa/agent' });
+    await expect(admin.call('endpoints.remove', { endpoint: 'qa/agent' })).rejects.toMatchObject({ code: 'conflict' });
+    await expect(admin.call('endpoints.remove', { endpoint: 'qa/agent', force: true })).resolves.toEqual({ removed: true });
+  });
   for (const ipc of [false,true]) {
     it(`${ipc ? 'IPC' : 'HTTP'} 发布幂等，管理边界一致，内部投递不向客户端开放`,async()=>{
       const f=await fixture(), c=f.client(ipc);
