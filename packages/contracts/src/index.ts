@@ -7,22 +7,18 @@ export const JsonValueSchema: z.ZodType<Json> = z.lazy(() => z.union([
 export const MessageSchema = z.object({ type: z.string().min(1).max(200), content: JsonValueSchema }).strict();
 export type MessageInput = z.infer<typeof MessageSchema>;
 const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/);
-const feishuId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
-const FeishuReplyTargetSchema = z.object({
-  app_id: feishuId,
-  chat_id: feishuId,
-  message_id: feishuId,
-  root_id: feishuId.optional(),
-  parent_id: feishuId.optional(),
-}).strict();
-export const FeishuReplyHandleSchema = z.object({
-  channel: z.literal('feishu-app'),
+export const ReplyHandleSchema = z.object({
+  version: z.literal(2),
+  channel: z.string().min(1).max(64),
   endpoint: name,
-  target: FeishuReplyTargetSchema,
+  chat_key: z.string().min(1).max(512),
+  message_key: z.string().min(1).max(256),
+  thread_key: z.string().min(1).max(256).optional(),
+  parent_key: z.string().min(1).max(256).optional(),
+  target: z.record(JsonValueSchema),
   proof: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
 }).strict();
-export type FeishuReplyHandle = z.infer<typeof FeishuReplyHandleSchema>;
-export type FeishuReplyTarget = z.infer<typeof FeishuReplyTargetSchema>;
+export type ReplyHandle = z.infer<typeof ReplyHandleSchema>;
 export const PublishOptionsSchema = z.object({
   id: z.string().min(1).max(200).optional(),
   to: z.array(name).min(1).max(100).optional(),
@@ -112,6 +108,7 @@ export const OperationSchemas = {
   'delivery.ack': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.renew': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.release': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
+  'delivery.isolate': z.object({ id: z.string().uuid(), lease: z.string().uuid(), messages: z.array(z.string()).min(1).max(100), reason: z.string().min(1).max(1000) }).strict(),
   'delivery.fail': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.state.read': adapterStateInput.strict(),
   'delivery.state.write': adapterStateInput.extend({ value: JsonValueSchema, id: z.string().uuid(), lease: z.string().uuid() }).strict(),
@@ -173,6 +170,7 @@ export interface DeliveryContext {
   resolveSecret(name: string): string | undefined;
   dispatchStream?: (batch: MessageBatch) => Promise<SendResult>;
   state?: AdapterState;
+  isolate?: (messages: string[], reason: string) => Promise<void>;
 }
 export interface AdapterState {
   read(key: string): Promise<Json | undefined>;

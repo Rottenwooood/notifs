@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { MessageInput, PublishResult } from '@notify-hub/contracts';
 import { parseFeishuEvent } from './feishu-inbound.ts';
-import type { FeishuReplyIssuer } from './reply.ts';
+import type { FeishuReplyIssuer } from './feishu-reply.ts';
 
 interface Publisher {
   send(message: MessageInput, options?: { id?: string }): Promise<PublishResult>;

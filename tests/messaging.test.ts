@@ -281,3 +281,15 @@ it('管理身份不是第二套发送身份；普通身份轮换与停用都即�
   f.admin('identities.enable',{name:'coordinator',enabled:false});
   expect(()=>f.kernel.execute('authenticate',rotated.token)).toThrow('停用');
 });
+
+it('隔离异常消息不确认它，也不会阻塞同批有效消息和后续消息', () => {
+  const f = setup(); f.endpoint('alice'); f.subscribe('all', 'alice');
+  const bad = f.publish('bad'), good = f.publish('good');
+  const batch = f.receive('alice', Date.now())!;
+  f.admin('delivery.isolate', { id: batch.id, lease: batch.lease, messages: [bad.id], reason: 'invalid reply handle' });
+  f.admin('delivery.ack', { id: batch.id, lease: batch.lease });
+  expect(f.admin('inspect', { id: bad.id })).toHaveProperty('deliveries', [{ endpoint: 'alice', state: 'held', error: 'invalid reply handle' }]);
+  expect(f.admin('inspect', { id: good.id })).toHaveProperty('deliveries', [{ endpoint: 'alice', state: 'received' }]);
+  f.publish('next');
+  expect(f.receive('alice', Date.now())!.messages.map(message => message.content)).toEqual(['next']);
+});

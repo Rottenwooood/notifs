@@ -36,9 +36,11 @@ CREATE TABLE batches (
   state TEXT NOT NULL CHECK(state IN ('leased','received','held')),
   lease TEXT NOT NULL,
   lease_until INTEGER NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 1
+  attempts INTEGER NOT NULL DEFAULT 1,
+  isolated INTEGER NOT NULL DEFAULT 0,
+  reason TEXT
 );
-CREATE UNIQUE INDEX idx_message_active_batch ON batches(endpoint) WHERE state != 'received';
+CREATE UNIQUE INDEX idx_message_active_batch ON batches(endpoint) WHERE state != 'received' AND isolated=0;
 CREATE TABLE deliveries (
   message_id TEXT NOT NULL REFERENCES messages(id),
   message_seq INTEGER NOT NULL REFERENCES messages(seq),

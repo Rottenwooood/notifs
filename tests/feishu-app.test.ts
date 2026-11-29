@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverFeishuApp, feishuAppDelivery } from '@notify-hub/adapters';
-import { issueFeishuReply } from '../packages/adapters/src/reply.ts';
+import { issueFeishuReply } from '../packages/adapters/src/feishu-reply.ts';
 import type { AdapterMessage, DeliveryContext, Json, MessageBatch, SendResult } from '@notify-hub/contracts';
 
 const msg: AdapterMessage = {
@@ -150,7 +150,8 @@ it('按已验证的目标分组，拒绝错会话和篡改后再出站', async (
   const messages = calls.filter(call => call.url.includes('/im/v1/messages'));
   expect(messages.map(call => call.url.split('/').at(-2))).toEqual(['om_a', 'om_a', 'om_b', 'om_b']);
   const post = JSON.parse(String(messages[0]?.init.body));
-  expect(post).toMatchObject({ reply_in_thread: true, msg_type: 'post' });
+  expect(post).toMatchObject({ msg_type: 'post' });
+  expect(post.reply_in_thread).toBeUndefined();
   expect(JSON.parse(post.content).zh_cn.content.flat()).toEqual([
     { tag: 'md', text: '**正文**' }, { tag: 'at', user_id: 'ou_test' }, { tag: 'img', image_key: 'img_v2_test' },
   ]);
@@ -303,4 +304,24 @@ describe('飞书应用卡片出站（feishu-app card）', () => {
     }
     expect(total).toBeGreaterThanOrEqual(markdown.length - cards.length);
   });
+});
+
+it('长中文、转义字符及链接按完整 HTTP 字节预算分片，富文本保留页码', async () => {
+  stubFetch(url => ({ status: 200, json: url.includes('tenant_access_token') ? { code: 0, tenant_access_token: 't' } : { code: 0 } }));
+  const markdown = ('中文🙂\\"\n').repeat(9000);
+  for (const msgType of ['card', 'post'] as const) {
+    calls = [];
+    const result = await deliverFeishuApp(batchOf([{
+      id: 'm1', source: 'agent', type: 'reply', received_at: new Date(0).toISOString(),
+      content: { markdown, url: 'https://example.test/' + '中文'.repeat(1500), feishu: { mentions: Array(60).fill('ou_test') } },
+    }]), { receiveId: 'oc_1', msgType }, deliveryCtx);
+    expect(result.ok).toBe(true);
+    const requests = calls.filter(call => call.url.includes('/im/v1/messages'));
+    expect(requests.length).toBeGreaterThan(1);
+    for (const request of requests) {
+      expect(Buffer.byteLength(String(request.init.body))).toBeLessThanOrEqual(30000);
+      expect(String(request.init.body)).not.toMatch(/\\ud[89ab][0-9a-f]{2}/i);
+      if (msgType === 'post') expect(JSON.parse(JSON.parse(String(request.init.body)).content).zh_cn.content[0][0].text).toMatch(/^第 \d+\/\d+ 段$/);
+    }
+  }
 });

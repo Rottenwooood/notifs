@@ -48,9 +48,13 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         const state = adapterState(service, token, delivery.kind, batch);
         const result = await deliverBatch(delivery.kind, batch, delivery.config, {
           endpoint, attempt: batch.attempt, now: new Date(), signal,
-          resolveSecret: name => process.env[name],
+          resolveSecret: name => name === 'NOTIFS_REPLY_SECRET' ? process.env.NOTIFS_REPLY_SECRET ?? process.env.FEISHU_REPLY_SECRET : process.env[name],
           dispatchStream: connection && (batch => connection.dispatch(batch, signal)),
           state,
+          isolate: async (messages, reason) => {
+            await service.call('delivery.isolate', token, { ...currentLease, messages, reason });
+            onError(new Error(`${endpoint} 已隔离 ${messages.length} 条消息：${reason}`));
+          },
         });
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);

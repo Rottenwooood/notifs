@@ -22,7 +22,8 @@ export { opencodeAdapter, validateOpenCode, deliverOpenCode } from './opencode.t
 export { renderMessage, renderBatch } from './render.ts';
 export { parseFeishuEvent, feishuMessageFromEvent, type FeishuInboundEvent, type FeishuMessageEventData } from './feishu-inbound.ts';
 export { startFeishuInbound, type FeishuInboundOptions } from './feishu-inbound-server.ts';
-export { verifyFeishuReply, messageReply, type FeishuReplyIssuer } from './reply.ts';
+export { verifyFeishuReply, type FeishuReplyIssuer } from './feishu-reply.ts';
+export { messageReply, verifyReply } from './reply.ts';
 
 /** A single-message human adapter is wrapped into the same batch contract as every other target. */
 function asBatchAdapter(adapter: OutboundAdapter): DeliveryAdapter {

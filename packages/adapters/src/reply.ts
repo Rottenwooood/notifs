@@ -1,36 +1,39 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { FeishuReplyHandleSchema, type FeishuReplyHandle, type FeishuReplyTarget, type Json } from '@notify-hub/contracts';
+import { ReplyHandleSchema, type ReplyHandle, type Json } from '@notify-hub/contracts';
 
-type ReplyCoordinates = Omit<FeishuReplyHandle, 'proof'>;
-
-function proofFor({ channel, endpoint, target }: ReplyCoordinates, secret: string): Buffer {
-  const { app_id, chat_id, message_id, root_id, parent_id } = target;
-  return createHmac('sha256', secret).update(JSON.stringify([
-    'notifs-reply-v1', channel, endpoint, app_id, chat_id, message_id, root_id ?? null, parent_id ?? null,
-  ])).digest();
+type Coordinates = Omit<ReplyHandle, 'proof'>;
+function canonical(value: Json): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key]!)).join(',') + '}';
+  return JSON.stringify(value);
 }
-
-export interface FeishuReplyIssuer {
-  appId: string;
-  endpoint: string;
-  secret: string;
+function proofFor(handle: Coordinates, secret: string): Buffer {
+  return createHmac('sha256', secret).update(canonical(handle)).digest();
 }
-
-export function issueFeishuReply(issuer: FeishuReplyIssuer, target: Omit<FeishuReplyTarget, 'app_id'>): FeishuReplyHandle {
-  const handle: ReplyCoordinates = { channel: 'feishu-app', endpoint: issuer.endpoint, target: { ...target, app_id: issuer.appId } };
-  return FeishuReplyHandleSchema.parse({ ...handle, proof: proofFor(handle, issuer.secret).toString('base64url') });
+export function issueReply(handle: Coordinates, secret: string): ReplyHandle {
+  return ReplyHandleSchema.parse({ ...handle, proof: proofFor(handle, secret).toString('base64url') });
 }
-
-/** Accept only the original signed coordinates. Caller independently authorizes their use. */
-export function verifyFeishuReply(value: unknown, secret: string): FeishuReplyHandle | null {
-  const parsed = FeishuReplyHandleSchema.safeParse(value);
+export function verifySignedReply(value: unknown, secret: string): ReplyHandle | null {
+  const parsed = ReplyHandleSchema.safeParse(value);
   if (!parsed.success || !secret) return null;
-  const handle = parsed.data;
-  const proof = Buffer.from(handle.proof, 'base64url');
-  if (proof.toString('base64url') !== handle.proof || !timingSafeEqual(proofFor(handle, secret), proof)) return null;
-  return handle;
+  const { proof, ...coordinates } = parsed.data;
+  const bytes = Buffer.from(proof, 'base64url');
+  if (bytes.length !== 32 || bytes.toString('base64url') !== proof || !timingSafeEqual(proofFor(coordinates, secret), bytes)) return null;
+  return parsed.data;
 }
-
+const decoders = new Set<(value: unknown, secret: string) => ReplyHandle | null>();
+export function registerReplyDecoder(decoder: (value: unknown, secret: string) => ReplyHandle | null): void {
+  decoders.add(decoder);
+}
+export function verifyReply(value: unknown, secret: string): ReplyHandle | null {
+  const signed = verifySignedReply(value, secret);
+  if (signed) return signed;
+  for (const decode of decoders) {
+    const reply = decode(value, secret);
+    if (reply) return reply;
+  }
+  return null;
+}
 export function messageReply(content: Json): Json | undefined {
   return content && typeof content === 'object' && !Array.isArray(content) ? content.reply : undefined;
 }

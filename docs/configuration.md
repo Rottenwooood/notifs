@@ -33,9 +33,9 @@
 
 `feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`post` 和 2.0 卡片保留每条消息的分节、`markdown` 和链接。卡片的 `severity` 决定标题栏颜色；没有显式 `title` 的普通消息可省略标题栏。长正文按行边界分片，单片还受飞书请求体限制。消息内可用 `"feishu":{"mentions":["ou_…"],"images":["img_…"],"files":["file_…"]}`。图片和文件使用同一应用已上传取得的 key；富文本内嵌图片，其他形态的图片和所有文件各发独立消息。已完成的分片进度保存在 SQLite 中，整批确认时原子清理。重试复用飞书请求的 `uuid`；飞书的服务端去重窗口为一小时。
 
-飞书出站使用同一签发密钥（默认从服务环境变量 `FEISHU_REPLY_SECRET` 读取，可用配置 `replySecretEnv` 指定变量名）。`replyPolicy` 默认为 `thread_only`，只接受与该目标的 `receiveId` 会话一致的有效句柄；`dynamic` 允许在同一应用内按已签名的实际会话回复，也可省略固定 `receiveId`；`disabled` 始终按固定配置投递。同批带句柄的回复按原消息分组。启用回复后，伪造、应用或目标不符的句柄会把批次保留为 held。
+飞书出站使用同一签发密钥（默认从服务环境变量 `FEISHU_REPLY_SECRET` 读取，可用配置 `replySecretEnv` 指定变量名）。`replyPolicy` 默认为 `thread_only`，只接受与该目标的 `receiveId` 会话一致的有效句柄；`dynamic` 允许在同一应用内按已签名的实际会话回复，也可省略固定 `receiveId`；`disabled` 始终按固定配置投递。同批回复按原消息分组。异常句柄单独保留为 held，并可通过 inspect 查看原因；同批合法消息与后续消息继续交付。普通单聊和群使用 reply 接口的默认回复语义，仅入站确认的话题聊天启用 reply_in_thread。
 
-OpenCode 的 `session_mode` 默认 `fixed`，使用配置中的 `session`。`thread` 让同一飞书回复树共用会话，同一聊天内另一条顶层消息创建独立会话。`chat` 让同一飞书应用下的同一聊天共用会话。`batch` 每批创建会话，重试时沿用。按树或聊天分流需要签名句柄；验证从服务环境读取 `FEISHU_REPLY_SECRET`，也可用 `reply_secret_env` 指定变量名。缺少根字段时，按本批或历史记录中已识别的父消息确定归属，找不到父消息时批次保留为 held。
+OpenCode 的 `session_mode` 默认 `fixed`，使用配置中的 `session`。`thread` 让同一飞书回复树共用会话，同一聊天内另一条顶层消息创建独立会话。`chat` 让同一飞书应用下的同一聊天共用会话。`batch` 每批创建会话，重试时沿用。按树或聊天分流需要签名句柄；验证从服务环境读取 `NOTIFS_REPLY_SECRET`，也可用 `reply_secret_env` 指定变量名；已有部署沿用 `FEISHU_REPLY_SECRET`。缺少根字段时，按本批或历史记录中已识别的父消息确定归属，找不到父消息时单独隔离该消息。
 
 `headers_env` 指向服务环境中的 headers JSON，也支持私有配置 `headers`。模型、权限及工作目录取宿主配置。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列。`user_prompt: true` 仅用于可信入口，例如经飞书入站 open_id 白名单校验的用户。默认使用含来源及回复句柄的不可信数据块。会话映射与消息共同保存在 SQLite 中，在线备份会同时保存。定期清理会移除超过保留期限未访问的会话与父消息映射；未接管批次的进度持续保留。升级时自动将原 `adapter-state/` 导入数据库，原目录改名为迁移归档。
 
@@ -77,7 +77,7 @@ MCP 配置示例（agent 身份）：
 
 agent 发回时使用 `type=reply` 或 `type=question`，再由订阅路由到人类目标。宿主要求 agent 在需要人回答时发送 `question` 并结束本轮，不要停在本地表单或等待状态。
 
-为飞书入站进程配置 `FEISHU_REPLY_ENDPOINT`（返回目标名）、`FEISHU_APP_ID` 和至少 32 字节的私有 `FEISHU_REPLY_SECRET`。入站验证通过后会在每条消息的 `content.reply` 附上带签名的回复句柄，绑定应用、会话、所回消息和飞书提供的根消息、父消息。未配置签发时，入站发布普通消息。Agent 回复时原样复制句柄到新消息的 `content.reply`，并将 `to` 设为 `[reply.endpoint]`。还需要由管理者配置相应回复订阅；没有匹配仍返回 `unrouted`。
+为飞书入站进程配置 `FEISHU_REPLY_ENDPOINT`（返回目标名）、`FEISHU_APP_ID` 和至少 32 字节的私有 `FEISHU_REPLY_SECRET`。入站验证通过后会在每条消息的 `content.reply` 附上带签名的回复句柄，签名绑定渠道、返回目标、通用聊天键和消息键，以及渠道自己的目标坐标。飞书提供的根消息和父消息分别映射为 thread_key 与 parent_key。未配置签发时，入站发布普通消息。Agent 回复时原样复制句柄到新消息的 `content.reply`，并将 `to` 设为 `[reply.endpoint]`。还需要由管理者配置相应回复订阅；没有匹配仍返回 `unrouted`。
 
 adapter 决定最终表现：程序保留 JSON，agent 转为宿主输入，通知渠道生成文本/卡片。核心不规定通知标题或 agent 会话字段。Discord、Windows 桌面暂未实现。
 

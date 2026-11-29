@@ -8,7 +8,8 @@ import type {
   SendResult,
 } from '@notify-hub/contracts';
 import { clip, renderBatch, renderMessage } from './render.ts';
-import { messageReply, verifyFeishuReply } from './reply.ts';
+import { messageReply } from './reply.ts';
+import { verifyFeishuReply } from './feishu-reply.ts';
 import { openBatchState } from './batch-state.ts';
 
 /**
@@ -249,7 +250,7 @@ function richFields(value: unknown): RichFields {
 
 interface Target {
   path: string;
-  addressing: { receive_id: string } | { reply_in_thread: true };
+  addressing: { receive_id: string } | { reply_in_thread?: true };
 }
 
 interface Request {
@@ -274,10 +275,10 @@ function targetFor(c: FeishuAppConfig, ctx: DeliveryContext, content: MessageBat
   if (policy === 'thread_only' && (receiveType !== 'chat_id' || c.receiveId !== reply.target.chat_id)) {
     throw new Error('飞书回复超出目标允许的会话');
   }
-  return { path: `${prefix}/${encodeURIComponent(reply.target.message_id)}/reply`, addressing: { reply_in_thread: true } };
+  return { path: `${prefix}/${encodeURIComponent(reply.target.message_id)}/reply`, addressing: reply.target.chat_type === 'topic' ? { reply_in_thread: true } : {} };
 }
 
-function postContent(sections: CardSection[], title?: string): string {
+function postContent(sections: CardSection[], title?: string, page?: { index: number; total: number }): string {
   const content = sections.flatMap(section => {
     const lines: Record<string, string>[][] = [];
     if (section.title) lines.push([{ tag: 'text', text: clip(section.title) }]);
@@ -287,13 +288,22 @@ function postContent(sections: CardSection[], title?: string): string {
     for (const image_key of section.extra?.images ?? []) lines.push([{ tag: 'img', image_key }]);
     return lines;
   });
+  if (page) content.unshift([{ tag: 'text', text: `第 ${page.index}/${page.total} 段` }]);
   return JSON.stringify({ zh_cn: { ...(title ? { title: clip(title) } : {}), content } });
 }
 
-function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Request[] {
+async function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Promise<Request[]> {
   const groups = new Map<string, { target: Target; messages: MessageBatch['messages'] }>();
   for (const message of batch.messages) {
-    const target = targetFor(c, ctx, message.content);
+    let target: Target;
+    try {
+      target = targetFor(c, ctx, message.content);
+      richFields(recordOf(message.content)?.feishu);
+    } catch (error) {
+      if (!ctx.isolate) throw error;
+      await ctx.isolate([message.id], (error as Error).message);
+      continue;
+    }
     const group = groups.get(target.path);
     if (group) group.messages.push(message);
     else groups.set(target.path, { target, messages: [message] });
@@ -312,15 +322,36 @@ function requestsFor(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryConte
     };
     if (c.msgType === 'card' || c.msgType === 'post') {
       const limit = c.maxCardChars ?? DEFAULT_MAX_CARD_CHARS;
-      const parts = packCards(sections, Math.min(limit, 6000));
-      for (const [index, portion] of parts.entries()) {
-        if (c.msgType === 'card') {
-          append('interactive', JSON.stringify(buildCard(portion, {
-            title, severity,
-            ...(parts.length > 1 ? { page: { index: index + 1, total: parts.length } } : {}),
-          })));
-        } else append('post', postContent(portion, title));
+      let parts = packCards(sections, Math.min(limit, 6000));
+      const contentFor = (portion: CardSection[], index: number) => {
+        const page = parts.length > 1 ? { index: index + 1, total: parts.length } : undefined;
+        return c.msgType === 'card'
+          ? JSON.stringify(buildCard(portion, { title, severity, page }))
+          : postContent(portion, title, page);
+      };
+      // Measure the full, double-encoded HTTP body. Recheck every page when totals change.
+      for (let index = 0; index < parts.length;) {
+        const body = { ...target.addressing, msg_type: c.msgType === 'card' ? 'interactive' : 'post', content: contentFor(parts[index]!, index), uuid: '0'.repeat(48) };
+        if (Buffer.byteLength(JSON.stringify(body)) <= 30_000) { index++; continue; }
+        const portion = parts[index]!;
+        let split: CardSection[][];
+        if (portion.length > 1) {
+          const half = Math.ceil(portion.length / 2);
+          split = [portion.slice(0, half), portion.slice(half)];
+        } else {
+          const section = portion[0]!;
+          const points = Array.from(section.markdown);
+          if (points.length < 2) throw new Error('飞书固定标题、链接或媒体元数据超出单片限制');
+          const half = Math.ceil(points.length / 2);
+          split = [
+            [{ ...section, markdown: points.slice(0, half).join(''), url: undefined }],
+            [{ ...section, markdown: points.slice(half).join(''), extra: undefined }],
+          ];
+        }
+        parts.splice(index, 1, ...split);
+        index = 0;
       }
+      for (const [index] of parts.entries()) append(c.msgType === 'card' ? 'interactive' : 'post', contentFor(parts[index]!, index));
     } else {
       const rendered = renderBatch(group);
       const mentions = sections.flatMap(section => section.extra?.mentions ?? [])
@@ -369,7 +400,7 @@ async function sendRequest(c: FeishuAppConfig, ctx: SendContext, request: Reques
 
 export async function deliverFeishuApp(batch: MessageBatch, c: FeishuAppConfig, ctx: DeliveryContext): Promise<SendResult> {
   let requests: Request[];
-  try { requests = requestsFor(batch, c, ctx); }
+  try { requests = await requestsFor(batch, c, ctx); }
   catch (error) { return { ok: false, retryable: false, error: (error as Error).message }; }
 
   const progress = await openBatchState(ctx.state, batch.id);

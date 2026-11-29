@@ -39,3 +39,29 @@ stages/review-S14-S21.md
 类型检查、81 项测试与构建通过。在线备份后重启的真实 Codex 外部复验沿用同一线程和历史上下文。新增测试覆盖数据库备份恢复状态、确认时原子清理、过期映射清理及 held 批次进度保留。
 
 指定模型会话 ses_dd881a126ffeu0S5m6lsycltny 仍返回 provider.no-route。
+
+## C 异常输入隔离与通用回复路由
+
+混批中的异常消息单独保留为 held，inspect 给出隔离原因；同批其余消息和后续消息继续交付。管理员 resume 可重新投入隔离消息。原有渠道故障导致的整批 held 行为保留。SQLite schema 升至 4，增加隔离批次标记。
+
+公共契约改为渠道无关 ReplyHandle，路由只读取 channel、chat_key、message_key、thread_key 和 parent_key。飞书坐标解析与旧签名验证留在飞书适配器。旧队列句柄、会话及父消息映射经验证后继续读取。新签名覆盖所有通用键和渠道坐标。
+
+飞书普通单聊、群回复使用 reply 接口默认语义，仅签发为话题聊天时启用 reply_in_thread。分片测量完整双层 JSON 编码请求的 UTF-8 字节数，超限继续拆分；post 页码与卡片一致。
+
+```text
+apps/server/src/adapters.ts
+docs/configuration.md
+packages/
+  adapters/package.json
+  adapters/src/{agent-routing,batch-state,delivery,feishu-app,feishu-inbound-server,feishu-inbound,feishu-reply,index,reply,state-migration}.ts
+  contracts/src/index.ts
+  core/src/kernel.ts
+  store/src/{index,schema}.ts
+pnpm-lock.yaml
+tests/{agent-routing,feishu-app,messaging}.test.ts
+stages/review-S14-S21.md
+```
+
+85 项测试、类型检查和构建通过。外部 CLI/IPC 输入有效与伪造回复，构建后的服务向隔离飞书 HTTP 服务交付，确认伪造输入 held 后有效消息继续接管。真实独立 OpenCode 2.x 再次验证回复树分流。新增测试涵盖另一种渠道、签名键、旧映射读取与中文/Emoji/转义字符/长链接的 30KB 分片。
+
+指定模型会话 ses_dd87d48d4ffehp5ZuZH1ZPfo1Q 返回 provider.no-route。真实飞书单聊、群测试需要用户指定接收会话并授权发送，当前待确认。

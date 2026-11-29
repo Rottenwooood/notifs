@@ -1,5 +1,5 @@
 import type { Json, MessageInput } from '@notify-hub/contracts';
-import { issueFeishuReply, type FeishuReplyIssuer } from './reply.ts';
+import { issueFeishuReply, type FeishuReplyIssuer } from './feishu-reply.ts';
 
 export type FeishuInboundEvent =
   | { kind: 'challenge'; challenge: string }
@@ -90,6 +90,7 @@ export function feishuMessageFromEvent(data: FeishuMessageEventData, onlyRelevan
   const content = extracted.content;
   const reply = replyIssuer && message.chat_id ? issueFeishuReply(replyIssuer, {
     chat_id: message.chat_id,
+    ...(['p2p', 'group', 'topic'].includes(message.chat_type ?? '') ? { chat_type: message.chat_type as 'p2p' | 'group' | 'topic' } : {}),
     message_id: message.message_id,
     ...(message.root_id ? { root_id: message.root_id } : {}),
     ...(message.parent_id ? { parent_id: message.parent_id } : {}),

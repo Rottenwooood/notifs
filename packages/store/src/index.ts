@@ -40,14 +40,17 @@ export class MessageStore {
       const tables = (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name: string}[]).map(t => t.name);
       if (tables.length && (!tables.includes('identities') || tables.includes('sources'))) throw new Error('旧数据库不属于统一通信内核；请设置新的 NOTIFS_DATA_DIR。原库未修改。');
       const version = this.db.pragma('user_version', { simple: true }) as number;
-      if (version > 3) throw new Error('数据库版本高于当前程序');
+      if (version > 4) throw new Error('数据库版本高于当前程序');
       this.db.pragma('journal_mode = WAL'); this.db.pragma('foreign_keys = ON');
       this.db.pragma('busy_timeout = 5000'); this.db.pragma('synchronous = FULL');
-      if (version < 3) this.db.transaction(() => {
+      if (version < 4) this.db.transaction(() => {
         if (!tables.length) this.db.exec(HUB_SCHEMA);
         else if (version < 2) this.db.exec('ALTER TABLE endpoints ADD COLUMN removed INTEGER NOT NULL DEFAULT 0');
-        this.db.exec(ADAPTER_STATE_SCHEMA);
-        this.db.pragma('user_version = 3');
+        if (version < 3) this.db.exec(ADAPTER_STATE_SCHEMA);
+        if (tables.length) {
+          this.db.exec("ALTER TABLE batches ADD COLUMN isolated INTEGER NOT NULL DEFAULT 0; ALTER TABLE batches ADD COLUMN reason TEXT; DROP INDEX idx_message_active_batch; CREATE UNIQUE INDEX idx_message_active_batch ON batches(endpoint) WHERE state != 'received' AND isolated=0;");
+        }
+        this.db.pragma('user_version = 4');
       })();
     } catch (err) { this.db.close(); throw err; }
   }
@@ -248,7 +251,7 @@ export class MessageStore {
       if (target.spec.paused) return { batch: null };
       const owner = this.identityById(target.owner_id);
       if (!owner?.enabled) return { batch: null };
-      const old = this.sql("SELECT * FROM batches WHERE endpoint=? AND state!='received'").get(endpoint) as BatchRow | undefined;
+      const old = this.sql("SELECT * FROM batches WHERE endpoint=? AND state!='received' AND isolated=0").get(endpoint) as BatchRow | undefined;
       if (old) {
         if (old.state === 'held') return { batch: null };
         if (old.lease_until > now) return { batch: null, next_at: old.lease_until };
@@ -335,9 +338,26 @@ export class MessageStore {
     }
     return { released: true };
   }
+  isolate(id: string, lease: string, messages: string[], reason: string, now: number): void {
+    this.transaction(() => {
+      const batch = this.sql("SELECT * FROM batches WHERE id=? AND lease=? AND lease_until>? AND state='leased'").get(id, lease, now) as BatchRow | undefined;
+      if (!batch) throw new MessagingError('stale_lease', '交付租约已失效', 409);
+      const rows = this.sql('SELECT message_id FROM deliveries WHERE batch_id=?').all(id) as { message_id: string }[];
+      const selected = new Set(messages);
+      if (messages.some(message => !rows.some(row => row.message_id === message))) throw new MessagingError('invalid_input', '隔离消息不属于当前批次');
+      const held = randomUUID();
+      this.sql("INSERT INTO batches(id,endpoint,state,lease,lease_until,isolated,reason) VALUES(?,?,'held',?,0,1,?)").run(held, batch.endpoint, randomUUID(), reason);
+      for (const message of selected) {
+        this.sql("UPDATE deliveries SET state='held',batch_id=? WHERE message_id=? AND batch_id=?").run(held, message, id);
+      }
+    });
+  }
   resume(endpoint: string): void {
     this.transaction(() => {
       this.endpoint(endpoint);
+      // Isolated input is explicitly retried through the ordinary queue; active deliveries stay intact.
+      this.sql("UPDATE deliveries SET state='pending',batch_id=NULL WHERE endpoint=? AND batch_id IN (SELECT id FROM batches WHERE endpoint=? AND isolated=1)").run(endpoint, endpoint);
+      this.sql("DELETE FROM batches WHERE endpoint=? AND isolated=1").run(endpoint);
       this.sql("UPDATE batches SET state='leased',lease_until=0,attempts=0 WHERE endpoint=? AND state='held'").run(endpoint);
       this.sql("UPDATE deliveries SET state='leased' WHERE endpoint=? AND state='held'").run(endpoint);
     });
@@ -371,10 +391,10 @@ export class MessageStore {
     const row = this.sql('SELECT m.*,s.name AS source FROM messages m JOIN identities s ON s.id=m.source_id WHERE m.id=?').get(id) as (MessageRow & { source: string }) | undefined;
     if (!row) throw new MessagingError('not_found', '消息不存在', 404);
     const own = row.source_id === sourceId;
-    const deliveries = this.sql(`SELECT d.endpoint,d.state FROM deliveries d JOIN endpoints e ON e.name=d.endpoint
-      WHERE d.message_id=? AND (? OR e.owner_id=?)`).all(id, admin || own ? 1 : 0, sourceId);
+    const deliveries = this.sql(`SELECT d.endpoint,d.state,b.reason FROM deliveries d LEFT JOIN batches b ON b.id=d.batch_id JOIN endpoints e ON e.name=d.endpoint
+      WHERE d.message_id=? AND (? OR e.owner_id=?)`).all(id, admin || own ? 1 : 0, sourceId) as { endpoint: string; state: string; reason: string | null }[];
     if (!admin && !own && !deliveries.length) throw new MessagingError('not_found', '消息不存在', 404);
-    return { id, source: row.source, type: row.type, content: JSON.parse(row.content), received_at: new Date(row.received_at).toISOString(), deliveries };
+    return { id, source: row.source, type: row.type, content: JSON.parse(row.content), received_at: new Date(row.received_at).toISOString(), deliveries: deliveries.map(({ reason, ...delivery }) => ({ ...delivery, ...(reason ? { error: reason } : {}) })) };
   }
   status(ownerId?: string): unknown {
     const endpoints = this.endpoints(ownerId).map(({ name, paused, delivery }) => ({ name, paused, kind: delivery.kind }));

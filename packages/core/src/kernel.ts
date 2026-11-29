@@ -100,6 +100,10 @@ export class MessagingKernel {
         return this.storage.publish(actor.source, message, clientId, fingerprint, recipients, now);
       }
       case 'delivery.claim': this.ownEndpoint(actor, input.endpoint as string); return this.storage.receive(input.endpoint as string, now);
+      case 'delivery.isolate':
+        this.ownEndpoint(actor, this.storage.batchEndpoint(input.id as string));
+        this.storage.isolate(input.id as string, input.lease as string, input.messages as string[], input.reason as string, now);
+        return {};
       case 'delivery.ack':
       case 'delivery.renew':
       case 'delivery.release':

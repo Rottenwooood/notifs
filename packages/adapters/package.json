@@ -7,6 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@notify-hub/contracts": "workspace:*"
+    "@notify-hub/contracts": "workspace:*",
+    "zod": "3.25.76"
   }
 }
