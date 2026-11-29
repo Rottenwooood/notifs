@@ -80,6 +80,13 @@ export class MessagingKernel {
         return result;
       }
       case 'maintenance.prune': return this.storage.prune(input.before as number, input.limit as number);
+      case 'delivery.state.import':
+        this.storage.importAdapterState(input.entries as { hash: string; value: Json }[], now); return {};
+      case 'delivery.state.read':
+        return { value: this.storage.readAdapterState(input.endpoint as string, input.kind as string, input.key as string, now) };
+      case 'delivery.state.write':
+        this.storage.writeAdapterState(input.endpoint as string, input.kind as string, input.key as string, input.value as Json, input.id as string, input.lease as string, now);
+        return {};
       case 'publish': {
         const message = input.message as MessageInput;
         const options = input.options as PublishOptions;

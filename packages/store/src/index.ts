@@ -2,11 +2,11 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import { HUB_SCHEMA } from './schema.ts';
+import { HUB_SCHEMA, ADAPTER_STATE_SCHEMA } from './schema.ts';
 import type { Statement } from 'better-sqlite3';
 import {
   MessagingError, type EndpointSpec, type IncomingMessage, type MessageBatch,
-  type MessageInput, type PublishResult, type SubscriptionSpec,
+  type MessageInput, type PublishResult, type SubscriptionSpec, type Json,
 } from '@notify-hub/contracts';
 export interface Identity { id: string; name: string; tokenHash: string; manager: boolean; enabled: boolean }
 export const sha256 = (input: string) => createHash('sha256').update(input).digest('hex');
@@ -40,12 +40,14 @@ export class MessageStore {
       const tables = (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name: string}[]).map(t => t.name);
       if (tables.length && (!tables.includes('identities') || tables.includes('sources'))) throw new Error('旧数据库不属于统一通信内核；请设置新的 NOTIFS_DATA_DIR。原库未修改。');
       const version = this.db.pragma('user_version', { simple: true }) as number;
-      if (version > 2) throw new Error('数据库版本高于当前程序');
+      if (version > 3) throw new Error('数据库版本高于当前程序');
       this.db.pragma('journal_mode = WAL'); this.db.pragma('foreign_keys = ON');
       this.db.pragma('busy_timeout = 5000'); this.db.pragma('synchronous = FULL');
-      if (version < 2) this.db.transaction(() => {
-        this.db.exec(tables.length ? 'ALTER TABLE endpoints ADD COLUMN removed INTEGER NOT NULL DEFAULT 0' : HUB_SCHEMA);
-        this.db.pragma('user_version = 2');
+      if (version < 3) this.db.transaction(() => {
+        if (!tables.length) this.db.exec(HUB_SCHEMA);
+        else if (version < 2) this.db.exec('ALTER TABLE endpoints ADD COLUMN removed INTEGER NOT NULL DEFAULT 0');
+        this.db.exec(ADAPTER_STATE_SCHEMA);
+        this.db.pragma('user_version = 3');
       })();
     } catch (err) { this.db.close(); throw err; }
   }
@@ -112,6 +114,53 @@ export class MessageStore {
     }
   }
   close(): void { this.db.close(); }
+  importAdapterState(entries: { hash: string; value: Json }[], now: number): void {
+    this.transaction(() => {
+      if (this.sql('SELECT 1 FROM adapter_state_migration WHERE id=1').get()) return;
+      for (const { hash, value } of entries) {
+        this.sql('INSERT INTO legacy_adapter_state(hash,value,updated_at) VALUES(?,?,?)').run(hash, JSON.stringify(value), now);
+      }
+      this.sql('INSERT INTO adapter_state_migration(id) VALUES(1)').run();
+    });
+  }
+  readAdapterState(endpoint: string, kind: string, key: string, now: number): Json | undefined {
+    return this.transaction(() => {
+      if (this.endpoint(endpoint).spec.delivery.kind !== kind) throw new MessagingError('conflict', '目标适配器已更改', 409);
+      let row = this.sql('SELECT value FROM adapter_state WHERE kind=? AND endpoint=? AND key=?').get(kind, endpoint, key) as { value: string } | undefined;
+      if (!row) {
+        const hash = sha256(JSON.stringify([kind, endpoint, key]));
+        row = this.sql('SELECT value FROM legacy_adapter_state WHERE hash=?').get(hash) as { value: string } | undefined;
+        if (row) {
+          // Opaque legacy filenames are claimed once when their original key is accessed.
+          const batchId = key.startsWith('batch:') ? key.slice(6) : null;
+          const pending = batchId && this.sql("SELECT 1 FROM batches WHERE id=? AND endpoint=? AND state!='received'").get(batchId, endpoint);
+          if (batchId && !pending) {
+            this.sql('DELETE FROM legacy_adapter_state WHERE hash=?').run(hash);
+            return;
+          }
+          this.sql('INSERT INTO adapter_state(kind,endpoint,key,value,updated_at,batch_id) VALUES(?,?,?,?,?,?)')
+            .run(kind, endpoint, key, row.value, now, batchId);
+          this.sql('DELETE FROM legacy_adapter_state WHERE hash=?').run(hash);
+        }
+      }
+      if (!row) return;
+      this.sql('UPDATE adapter_state SET updated_at=? WHERE kind=? AND endpoint=? AND key=?').run(now, kind, endpoint, key);
+      return JSON.parse(row.value) as Json;
+    });
+  }
+  writeAdapterState(endpoint: string, kind: string, key: string, value: Json, id: string, lease: string, now: number): void {
+    this.transaction(() => {
+      if (this.endpoint(endpoint).spec.delivery.kind !== kind) throw new MessagingError('conflict', '目标适配器已更改', 409);
+      if (!this.sql("SELECT 1 FROM batches WHERE id=? AND endpoint=? AND lease=? AND lease_until>? AND state='leased'").get(id, endpoint, lease, now)) {
+        throw new MessagingError('stale_lease', '交付租约已失效', 409);
+      }
+      const batchId = key.startsWith('batch:') ? key.slice(6) : null;
+      if (batchId && batchId !== id) throw new MessagingError('invalid_input', '只能写入当前批次进度');
+      this.sql(`INSERT INTO adapter_state(kind,endpoint,key,value,updated_at,batch_id) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(kind,endpoint,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
+        .run(kind, endpoint, key, JSON.stringify(value), now, batchId);
+    });
+  }
   endpoint(name: string): { owner_id: string; spec: EndpointSpec; next_send_at: number } {
     const row = this.sql('SELECT owner_id,spec,next_send_at FROM endpoints WHERE name=? AND removed=0').get(name) as { owner_id: string; spec: string; next_send_at: number } | undefined;
     if (!row) throw new MessagingError('not_found', '接收目标不存在', 404);
@@ -149,6 +198,7 @@ export class MessageStore {
       if (force) this.sql('DELETE FROM subscriptions WHERE endpoint=?').run(name);
       // Keep the owner and foreign keys for historical message inspection, discard obsolete configuration.
       this.sql("UPDATE endpoints SET removed=1,spec='{}' WHERE name=?").run(name);
+      this.sql('DELETE FROM adapter_state WHERE endpoint=?').run(name);
       this.sql('UPDATE hub_state SET revision=revision+1 WHERE id=1').run();
     });
   }
@@ -253,6 +303,7 @@ export class MessageStore {
       if (row.state !== 'leased' || row.lease_until <= now) throw new MessagingError('stale_lease', '交付租约已失效', 409);
       const changed = this.sql("UPDATE deliveries SET state='received' WHERE batch_id=? AND state!='received'").run(id).changes;
       this.sql("UPDATE batches SET state='received' WHERE id=?").run(id);
+      this.sql('DELETE FROM adapter_state WHERE batch_id=?').run(id);
       this.sql('UPDATE hub_state SET pending=pending-? WHERE id=1').run(changed);
       return { received: true };
     });
@@ -294,6 +345,10 @@ export class MessageStore {
   /** Delete fully delivered messages older than the cutoff. Pending/leased/held deliveries are never pruned. */
   prune(before: number, limit = 1000): { deleted: number; bytes: number } {
     return this.transaction(() => {
+      this.sql(`DELETE FROM adapter_state WHERE rowid IN (
+        SELECT rowid FROM adapter_state WHERE updated_at<? AND batch_id IS NULL
+        AND key NOT LIKE 'namespace:%' ORDER BY updated_at LIMIT ?)`).run(before, limit);
+      this.sql('DELETE FROM legacy_adapter_state WHERE hash IN (SELECT hash FROM legacy_adapter_state WHERE updated_at<? ORDER BY updated_at LIMIT ?)').run(before, limit);
       const rows = this.sql(`SELECT m.id,m.bytes FROM messages m
         WHERE m.received_at < ?
           AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state!='received')

@@ -31,13 +31,13 @@
 | bark | `{"key":"..."}` | Bark |
 | wecom | `{"webhookKey":"..."}` | 企业微信机器人 |
 
-`feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`post` 和 2.0 卡片保留每条消息的分节、`markdown` 和链接。卡片的 `severity` 决定标题栏颜色；没有显式 `title` 的普通消息可省略标题栏。长正文按行边界分片，单片还受飞书请求体限制。消息内可用 `"feishu":{"mentions":["ou_…"],"images":["img_…"],"files":["file_…"]}`。图片和文件使用同一应用已上传取得的 key；富文本内嵌图片，其他形态的图片和所有文件各发独立消息。已完成的分片在 `adapter-state/` 保留进度，整批确认后清理。重试复用飞书请求的 `uuid`；飞书的服务端去重窗口为一小时。
+`feishu-app` 的 `msgType` 取 `text`、`post`、`card`。`post` 和 2.0 卡片保留每条消息的分节、`markdown` 和链接。卡片的 `severity` 决定标题栏颜色；没有显式 `title` 的普通消息可省略标题栏。长正文按行边界分片，单片还受飞书请求体限制。消息内可用 `"feishu":{"mentions":["ou_…"],"images":["img_…"],"files":["file_…"]}`。图片和文件使用同一应用已上传取得的 key；富文本内嵌图片，其他形态的图片和所有文件各发独立消息。已完成的分片进度保存在 SQLite 中，整批确认时原子清理。重试复用飞书请求的 `uuid`；飞书的服务端去重窗口为一小时。
 
 飞书出站使用同一签发密钥（默认从服务环境变量 `FEISHU_REPLY_SECRET` 读取，可用配置 `replySecretEnv` 指定变量名）。`replyPolicy` 默认为 `thread_only`，只接受与该目标的 `receiveId` 会话一致的有效句柄；`dynamic` 允许在同一应用内按已签名的实际会话回复，也可省略固定 `receiveId`；`disabled` 始终按固定配置投递。同批带句柄的回复按原消息分组。启用回复后，伪造、应用或目标不符的句柄会把批次保留为 held。
 
 OpenCode 的 `session_mode` 默认 `fixed`，使用配置中的 `session`。`thread` 让同一飞书回复树共用会话，同一聊天内另一条顶层消息创建独立会话。`chat` 让同一飞书应用下的同一聊天共用会话。`batch` 每批创建会话，重试时沿用。按树或聊天分流需要签名句柄；验证从服务环境读取 `FEISHU_REPLY_SECRET`，也可用 `reply_secret_env` 指定变量名。缺少根字段时，按本批或历史记录中已识别的父消息确定归属，找不到父消息时批次保留为 held。
 
-`headers_env` 指向服务环境中的 headers JSON，也支持私有配置 `headers`。模型、权限及工作目录取宿主配置。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列。`user_prompt: true` 仅用于可信入口，例如经飞书入站 open_id 白名单校验的用户。默认使用含来源及回复句柄的不可信数据块。会话映射保存在服务数据目录的 `adapter-state/`，迁移服务时与数据库一起保存。
+`headers_env` 指向服务环境中的 headers JSON，也支持私有配置 `headers`。模型、权限及工作目录取宿主配置。`delivery` 取 `steer` 或 `queue`，默认 `steer`；`resume:false` 只存入宿主输入队列。`user_prompt: true` 仅用于可信入口，例如经飞书入站 open_id 白名单校验的用户。默认使用含来源及回复句柄的不可信数据块。会话映射与消息共同保存在 SQLite 中，在线备份会同时保存。定期清理会移除超过保留期限未访问的会话与父消息映射；未接管批次的进度持续保留。升级时自动将原 `adapter-state/` 导入数据库，原目录改名为迁移归档。
 
 webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}`，Idempotency-Key 为批次 ID；接收程序持久保存、去重后返回 2xx。云端中心必须能访问回调地址。位于 NAT 后的接收程序可以改用 `stream` 目标。
 

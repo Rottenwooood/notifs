@@ -8,6 +8,7 @@ import { controllerToken } from './credentials.ts';
 import { KernelHost } from './kernel-host.ts';
 import { listenMessagingIPC } from './ipc.ts';
 import { startAdapters } from './adapters.ts';
+import { importAdapterState } from './adapter-state.ts';
 import { StreamGateway } from './stream-gateway.ts';
 
 async function main(): Promise<void> {
@@ -17,11 +18,12 @@ async function main(): Promise<void> {
   const token = controllerToken(config.configDir);
   const messaging = new KernelHost({dbPath: config.dbPath, adminToken: token});
   await messaging.call('authenticate', token);
+  await importAdapterState(messaging, token, join(config.dataDir, 'adapter-state'));
   const streams = new StreamGateway(messaging);
   const clientService = streams.service();
   const ipc = await listenMessagingIPC(config.socketPath, clientService);
   const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'), {
-    streams, stateDir: join(config.dataDir, 'adapter-state'),
+    streams,
   });
   await adapters.ready;
   const app = buildServer({messaging: clientService, logLevel: config.logLevel});

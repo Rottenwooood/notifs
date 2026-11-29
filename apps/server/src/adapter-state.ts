@@ -1,24 +1,31 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AdapterState, Json } from '@notify-hub/contracts';
+import type { AdapterState, Json, MessageBatch, MessagingService } from '@notify-hub/contracts';
 
-export function adapterState(dir: string, kind: string, endpoint: string): AdapterState & { remove(key: string): Promise<void> } {
-  const path = (key: string) => join(dir, createHash('sha256').update(JSON.stringify([kind, endpoint, key])).digest('hex') + '.json');
+/** Adapt the kernel's state operations to an adapter-scoped KV interface. */
+export function adapterState(service: MessagingService, token: string, kind: string, batch: MessageBatch): AdapterState {
+  const address = { endpoint: batch.endpoint, kind };
   return {
     async read(key) {
-      try { return JSON.parse(await readFile(path(key), 'utf8')) as Json; }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      const result = await service.call<{ value?: Json }>('delivery.state.read', token, { ...address, key });
+      return result.value;
     },
     async write(key, value) {
-      await mkdir(dir, { recursive: true, mode: 0o700 });
-      const final = path(key);
-      const tmp = final + '.' + randomUUID();
-      try {
-        await writeFile(tmp, JSON.stringify(value), { flag: 'wx', mode: 0o600, flush: true });
-        await rename(tmp, final);
-      } finally { await rm(tmp, { force: true }); }
+      await service.call('delivery.state.write', token, { ...address, key, value, id: batch.id, lease: batch.lease });
     },
-    async remove(key) { await rm(path(key), { force: true }); },
   };
+}
+
+/** One-time upgrade from hashed files. The original directory remains an archive. */
+export async function importAdapterState(service: MessagingService, token: string, directory: string): Promise<void> {
+  let files: string[];
+  try { files = await readdir(directory); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+  const entries: { hash: string; value: Json }[] = [];
+  for (const file of files) {
+    if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
+    entries.push({ hash: file.slice(0, -5), value: JSON.parse(await readFile(join(directory, file), 'utf8')) as Json });
+  }
+  await service.call('delivery.state.import', token, { entries });
+  await rename(directory, directory + '.migrated-' + Date.now());
 }

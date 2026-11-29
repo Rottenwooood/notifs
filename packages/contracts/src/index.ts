@@ -102,6 +102,9 @@ export class MessagingError extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); }
 }
 const empty = z.object({}).strict();
+const adapterStateInput = z.object({
+  endpoint: name, kind: z.string().min(1).max(64), key: z.string().min(1).max(8192),
+});
 export const OperationSchemas = {
   authenticate: empty,
   publish: z.object({ message: MessageSchema, options: PublishOptionsSchema.default({}) }).strict(),
@@ -110,6 +113,9 @@ export const OperationSchemas = {
   'delivery.renew': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.release': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
   'delivery.fail': z.object({ id: z.string().uuid(), lease: z.string().uuid() }).strict(),
+  'delivery.state.read': adapterStateInput.strict(),
+  'delivery.state.write': adapterStateInput.extend({ value: JsonValueSchema, id: z.string().uuid(), lease: z.string().uuid() }).strict(),
+  'delivery.state.import': z.object({ entries: z.array(z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/), value: JsonValueSchema }).strict()) }).strict(),
   inspect: z.object({ id: z.string().uuid() }).strict(),
   'identities.create': identityInput,
   'identities.list': empty,

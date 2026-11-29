@@ -50,3 +50,15 @@ CREATE TABLE deliveries (
 CREATE INDEX idx_message_queue ON deliveries(endpoint,state,message_seq);
 CREATE INDEX idx_message_source ON messages(source_id,seq);
 `;
+
+export const ADAPTER_STATE_SCHEMA = `
+CREATE TABLE adapter_state (
+  kind TEXT NOT NULL, endpoint TEXT NOT NULL REFERENCES endpoints(name),
+  key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL,
+  batch_id TEXT REFERENCES batches(id),
+  PRIMARY KEY(kind,endpoint,key)
+);
+CREATE INDEX idx_adapter_state_expiry ON adapter_state(updated_at);
+CREATE TABLE legacy_adapter_state (hash TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE adapter_state_migration (id INTEGER PRIMARY KEY CHECK(id=1));
+`;
