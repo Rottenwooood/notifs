@@ -23,10 +23,11 @@ async function main() {
     else {const key=arg.slice(2); if (BOOLEAN_FLAGS.has(key)) flags[key]=true; else if(argv[i+1] && !argv[i+1]!.startsWith('--')) flags[key]=argv[++i]!;else flags[key]=true;}
   }
   const allowed = new Set(['help','manager','config','type','content','to','id','token','socket','server','print','force','name',
-    'format','prefix','vars-file','dry-run','prune-prefix','tokens-file']);
+    'format','prefix','vars-file','dry-run','prune-prefix','tokens-file','endpoint','delivery','state-db']);
   for (const key of Object.keys(flags)) if (!allowed.has(key)) throw new Error(`未知选项 --${key}`);
   const cmd = positional[0];
   if (!cmd || cmd === 'help' || flags.help) {console.log(MESSAGE_HELP); return;}
+  if (cmd === 'bridge') { const { runBridge } = await import('./bridge.ts'); await runBridge(flags); return; }
   const config = loadConfig();
   if (cmd === 'init') {
     mkdirSync(config.dataDir, {recursive:true,mode:0o700});

@@ -19,14 +19,14 @@ async function main(): Promise<void> {
   const messaging = new KernelHost({dbPath: config.dbPath, adminToken: token});
   await messaging.call('authenticate', token);
   await importAdapterState(messaging, token, join(config.dataDir, 'adapter-state'));
-  const streams = new StreamGateway(messaging);
+  const streams = new StreamGateway(messaging, config.corsOrigins);
   const clientService = streams.service();
   const ipc = await listenMessagingIPC(config.socketPath, clientService);
   const adapters = startAdapters(messaging, token, err => logger.warn({err}, '适配器交付失败；消息保留等待重试'), {
     streams,
   });
   await adapters.ready;
-  const app = buildServer({messaging: clientService, logLevel: config.logLevel});
+  const app = buildServer({messaging: clientService, logLevel: config.logLevel, corsOrigins: config.corsOrigins});
   const detach = streams.attach(app.server);
   app.addHook('preClose', async () => { detach(); });
   await app.listen({host: config.host, port: config.port});

@@ -49,6 +49,24 @@ webhook 格式为 `{id,endpoint,messages:[{id,source,type,content,received_at}]}
 
 中心送出 `{"type":"batch","id":"…","endpoint":"…","dispatchId":"…","attempt":1,"messages":[…]}`。接收程序按批次 `id` 去重，可靠接管后回复 `{"ack":"<id>","dispatchId":"<当次 dispatchId>","ok":true}`。拒绝时发 `ok:false`，可用 `retryable:false` 把批次保留为 held。超时或断连后重投保留同一批次 ID，并使用新的 `dispatchId`。离线期间继续接收发布并积攒，连接建立后恢复推送；空闲连接通过 WebSocket ping/pong 保活。凭据轮换或身份停用会断开该身份的连接。
 
+长任务每 10 秒发送 `{"type":"keepalive","ack":"<id>","dispatchId":"…"}`，续期当前 15 秒回执窗口。接收端可发送 `{"type":"isolate","reqId":"…","ack":"<id>","dispatchId":"…","messages":["<消息 ID>"],"reason":"…"}`，等待同一 `reqId` 的 `isolated` 成功回复后继续。暂停或回执超时时，中心发 `cancel` 帧，带当次 `ack`、`dispatchId`。中心提交成功回执后发 `{"type":"received","ack":"<id>"}`，接收端可据此清理批次进度。
+
+### 远端适配器桥接
+
+中心将目标配置为 `stream`。在 Codex、OpenCode 或其他适配器实际运行的设备上设置该目标所属身份的 `NOTIFS_TOKEN`，例如：
+
+```sh
+notifs bridge \
+  --server wss://hub.example/api/streams \
+  --endpoint lab/agent \
+  --delivery '{"kind":"opencode","config":{"url":"http://127.0.0.1:4096","session_mode":"key","session_key":"content.task_id"}}' \
+  --state-db ~/.local/share/notifs-bridge/state.db
+```
+
+宿主地址、凭据和 Codex 可执行文件都由桥接设备提供。桥接断线自动重连，按中心地址、目标和适配器保存本地状态，使用中心确认清理批次进度。确认帧丢失时，相同批次重投会复用接管结果。中心推送后继批次时，桥接会清理上一批已完成的本地记录。默认数据库位于 `$XDG_DATA_HOME/notifs-bridge/state.db`，未设置时使用 `~/.local/share/notifs-bridge/state.db`。
+
+浏览器面板跨域访问时，在中心设置逗号分隔的 `NOTIFS_CORS_ORIGINS`，例如 `http://localhost:5173,https://panel.example`。默认关闭 CORS。启用时 HTTP 只对允许的 Origin 开放跨域，带 Origin 的 WebSocket 握手也按同一名单校验。HTTP 和 WebSocket 仍各自验证身份凭据。
+
 ## agent 宿主的两个边界
 
 Codex 与 OpenCode 共用 `fixed`、`thread`、`chat`、`batch`、`key` 五种 `session_mode`。`key` 需要 `session_key`，例如 `content.task.id`、`source` 或 `type`。键接受非空字符串、有限数字或布尔值，转为字符串后最多 256 个 UTF-8 字节。缺失或无效键的消息单独隔离。默认 `session_key_scope: "per_source"`，相同业务键在不同发送身份下使用独立会话。设为 `"shared"` 后，同一目标内的各来源可以凭相同键续接同一会话，仅在订阅限定了参与者时使用。

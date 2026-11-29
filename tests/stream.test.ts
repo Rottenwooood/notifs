@@ -53,3 +53,57 @@ it('接收端连上才领取，替换连接后旧回执不能确认本次发送'
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('核对跨域 Origin，按当前租约隔离消息，并在暂停时取消远端交付', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notifs-stream-control-'));
+  const kernel = new KernelHost({ dbPath: join(dir, 'hub.db'), adminToken: 'admin' });
+  const origin = 'http://localhost:5173';
+  const corsOrigins = new Set([origin]);
+  const gateway = new StreamGateway(kernel, corsOrigins);
+  const app = buildServer({ messaging: gateway.service(), corsOrigins });
+  const detach = gateway.attach(app.server);
+  app.addHook('preClose', async () => { detach(); });
+  const adapters = startAdapters(kernel, 'admin', () => {}, { streams: gateway });
+  const admin = <T>(operation: string, input: unknown) => kernel.call<T>(operation, 'admin', input);
+  try {
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const preflight = await app.inject({ method: 'OPTIONS', url: '/api/messages', headers: { origin, 'access-control-request-method': 'POST' } });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+    expect((await app.inject({ method: 'OPTIONS', url: '/api/messages', headers: { origin: 'http://other.test' } })).statusCode).toBe(403);
+    const spec = { name: 'device', owner: 'owner', delivery: { kind: 'stream' }, max_messages: 2, max_wait_ms: 1000 };
+    await admin('endpoints.put', spec);
+    await admin('subscriptions.put', { name: 'jobs', endpoint: 'device' });
+    const first = await admin<{ id: string }>('publish', { message: { type: 'job', content: 'bad' } });
+    const second = await admin<{ id: string }>('publish', { message: { type: 'job', content: 'good' } });
+    const socket = new WebSocket(address.replace(/^http/, 'ws') + '/api/streams?endpoint=device');
+    const frames: { type: string; id?: string; dispatchId?: string; reqId?: string; ack?: string; ok?: boolean }[] = [];
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'auth', token: 'admin' })));
+    socket.addEventListener('message', event => frames.push(JSON.parse(String(event.data))));
+    await expect.poll(() => frames[1]?.type).toBe('batch');
+    const batch = frames[1]!;
+    const send = (frame: object) => socket.send(JSON.stringify({ ack: batch.id, dispatchId: batch.dispatchId, ...frame }));
+    send({ type: 'isolate', reqId: 'missing', messages: ['outside-batch'], reason: 'bad' });
+    await expect.poll(() => frames.find(f => f.reqId === 'missing')?.ok).toBe(false);
+    send({ type: 'isolate', reqId: 'known', messages: [first.id], reason: 'bad' });
+    await expect.poll(() => frames.find(f => f.reqId === 'known')?.ok).toBe(true);
+    const state = async (id: string) => (await admin<{ deliveries: { state: string }[] }>('inspect', { id })).deliveries[0]?.state;
+    expect(await state(first.id)).toBe('held');
+    await admin('endpoints.put', { ...spec, paused: true });
+    await expect.poll(() => frames.find(f => f.type === 'cancel')?.dispatchId).toBe(batch.dispatchId);
+    send({ ok: true });
+    await admin('endpoints.put', spec);
+    await expect.poll(() => frames.filter(f => f.type === 'batch').length).toBe(2);
+    const retry = frames.filter(f => f.type === 'batch')[1]!;
+    expect(retry.id).toBe(batch.id);
+    expect(retry.dispatchId).not.toBe(batch.dispatchId);
+    socket.send(JSON.stringify({ ack: retry.id, dispatchId: retry.dispatchId, ok: true }));
+    await expect.poll(() => frames.find(f => f.type === 'received')?.ack).toBe(retry.id);
+    expect(await state(second.id)).toBe('received');
+  } finally {
+    await app.close();
+    await adapters.stop();
+    await kernel.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

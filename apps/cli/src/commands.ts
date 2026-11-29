@@ -4,6 +4,8 @@ import { runTopologyCLI } from './topology.ts';
 
 export const MESSAGE_HELP = `notifs：统一订阅通信中心
   init / start / mcp [--socket <路径>]
+  bridge --server <ws(s)://中心/api/streams> --endpoint <目标>
+         --delivery '<json>' [--state-db <路径>]  通过反向流在本机投递，使用 NOTIFS_TOKEN
   service install [--print] [--name <unit>] | uninstall [--name <unit>]
                                           写 systemd 用户服务，不自动启用
   backup <path>                            在线备份数据库

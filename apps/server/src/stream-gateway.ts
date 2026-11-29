@@ -2,20 +2,25 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
-import { OperationSchemas, type EndpointSpec, type MessageBatch, type MessagingService, type SendResult } from '@notify-hub/contracts';
+import { OperationSchemas, type DeliveryContext, type EndpointSpec, type MessageBatch, type MessagingService, type SendResult } from '@notify-hub/contracts';
 import type { KernelHost } from './kernel-host.ts';
 
 const disconnected: SendResult = { ok: false, retryable: true, error: '流连接已断开' };
+const ackTimeoutMs = 15_000;
 
 interface PendingDispatch {
   batchId: string;
   dispatchId: string;
   finish(result: SendResult): void;
+  keepalive(): void;
+  isolate: NonNullable<DeliveryContext['isolate']>;
+  isolating: boolean;
 }
 
 export interface StreamConnection {
   signal: AbortSignal;
-  dispatch(batch: MessageBatch, signal: AbortSignal): Promise<SendResult>;
+  dispatch(batch: MessageBatch, signal: AbortSignal, isolate: NonNullable<DeliveryContext['isolate']>): Promise<SendResult>;
+  confirm(batchId: string): void;
 }
 
 interface ActiveConnection extends StreamConnection {
@@ -26,10 +31,10 @@ interface ActiveConnection extends StreamConnection {
 export class StreamGateway {
   private readonly active = new Map<string, ActiveConnection>();
   private readonly listeners = new Set<(endpoint: string) => void>();
-  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false });
+  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 16_384, perMessageDeflate: false });
   private identityVersion = 0;
 
-  constructor(private readonly kernel: KernelHost) {}
+  constructor(private readonly kernel: KernelHost, private readonly corsOrigins: ReadonlySet<string> = new Set()) {}
 
   connection(endpoint: string): StreamConnection | undefined { return this.active.get(endpoint); }
 
@@ -60,6 +65,10 @@ export class StreamGateway {
 
   attach(server: Server): () => void {
     const upgrade = (request: Parameters<WebSocketServer['handleUpgrade']>[0], socket: Duplex, head: Buffer) => {
+      if (this.corsOrigins.size && request.headers.origin !== undefined && !this.corsOrigins.has(request.headers.origin)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
       let url: URL | undefined;
       try { url = new URL(request.url ?? '/', 'http://localhost'); } catch { /* invalid request target */ }
       const endpoint = url?.searchParams.get('endpoint');
@@ -98,6 +107,10 @@ export class StreamGateway {
     let pending: PendingDispatch | undefined;
     let authenticating = false;
     let alive = true;
+    const send = (frame: object) => {
+      if (lifetime.signal.aborted || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify(frame), error => { if (error) disconnect(); });
+    };
 
     const cleanup = () => {
       if (lifetime.signal.aborted) return;
@@ -122,7 +135,10 @@ export class StreamGateway {
       if (authenticating || typeof token !== 'string' || token.length < 1 || token.length > 1024) { disconnect(); return; }
       authenticating = true;
       const version = this.identityVersion;
-      const state = { signal: lifetime.signal, dispatch, disconnect };
+      const state = {
+        signal: lifetime.signal, dispatch, disconnect,
+        confirm: (batchId: string) => send({ type: 'received', ack: batchId }),
+      };
       try {
         const actor = await this.kernel.call<{ identity: string; manager: boolean }>('authenticate', token, {}, lifetime.signal);
         const endpoints = await this.kernel.call<EndpointSpec[]>('endpoints.list', token, {}, lifetime.signal);
@@ -133,16 +149,20 @@ export class StreamGateway {
         connection = { ...state, identity: actor.identity };
         this.active.get(endpoint)?.disconnect(4000);
         this.active.set(endpoint, connection);
-        ws.send(JSON.stringify({ type: 'ready', endpoint }), error => { if (error) disconnect(); });
+        send({ type: 'ready', endpoint });
         this.notify(endpoint);
       } catch { disconnect(); }
     };
 
-    function dispatch(batch: MessageBatch, signal: AbortSignal): Promise<SendResult> {
+    function dispatch(batch: MessageBatch, signal: AbortSignal, isolate: NonNullable<DeliveryContext['isolate']>): Promise<SendResult> {
       if (lifetime.signal.aborted || ws.readyState !== WebSocket.OPEN || signal.aborted || pending) return Promise.resolve(disconnected);
       const dispatchId = randomUUID();
       return new Promise(resolve => {
-        const fail = () => finish(disconnected);
+        const cancel = (result: SendResult) => {
+          finish(result);
+          send({ type: 'cancel', ack: batch.id, dispatchId });
+        };
+        const fail = () => cancel(disconnected);
         const finish = (result: SendResult) => {
           if (pending?.dispatchId !== dispatchId) return;
           pending = undefined;
@@ -150,12 +170,12 @@ export class StreamGateway {
           signal.removeEventListener('abort', fail);
           resolve(result);
         };
-        const timer = setTimeout(() => finish({ ok: false, retryable: true, error: '等待流回执超时' }), 15_000);
+        const timer = setTimeout(() => cancel({ ok: false, retryable: true, error: '等待流回执超时' }), ackTimeoutMs);
         signal.addEventListener('abort', fail, { once: true });
-        pending = { batchId: batch.id, dispatchId, finish };
-        ws.send(JSON.stringify({
+        pending = { batchId: batch.id, dispatchId, finish, isolate, isolating: false, keepalive: () => { timer.refresh(); } };
+        send({
           type: 'batch', id: batch.id, endpoint, dispatchId, attempt: batch.attempt, messages: batch.messages,
-        }), error => { if (error) fail(); });
+        });
       });
     }
 
@@ -164,7 +184,7 @@ export class StreamGateway {
     ws.on('pong', () => { alive = true; });
     ws.on('message', (raw, binary) => {
       if (lifetime.signal.aborted) return;
-      let frame: { type?: unknown; token?: unknown; ack?: unknown; dispatchId?: unknown; ok?: unknown; retryable?: unknown };
+      let frame: Record<string, unknown>;
       try {
         if (binary) throw new Error();
         frame = JSON.parse(raw.toString());
@@ -175,9 +195,28 @@ export class StreamGateway {
         void authenticate(frame.token);
         return;
       }
-      if (!pending || frame.ack !== pending.batchId || frame.dispatchId !== pending.dispatchId || typeof frame.ok !== 'boolean'
-        || (frame.retryable !== undefined && typeof frame.retryable !== 'boolean')) return;
-      pending.finish(frame.ok ? { ok: true } : { ok: false, retryable: frame.retryable !== false, error: '流接收端未接管批次' });
+      const current = pending;
+      if (!current || frame.ack !== current.batchId || frame.dispatchId !== current.dispatchId) return;
+      if (frame.type === 'keepalive') { current.keepalive(); return; }
+      if (frame.type === 'isolate') {
+        const { reqId } = frame;
+        if (typeof reqId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(reqId)) return;
+        const messages = OperationSchemas['delivery.isolate'].shape.messages.safeParse(frame.messages);
+        const reason = OperationSchemas['delivery.isolate'].shape.reason.safeParse(frame.reason);
+        if (!messages.success || !reason.success || current.isolating) {
+          send({ type: 'isolated', reqId, ok: false });
+          return;
+        }
+        current.isolating = true;
+        const reply = (ok: boolean) => {
+          current.isolating = false;
+          if (pending === current) send({ type: 'isolated', reqId, ok });
+        };
+        void current.isolate(messages.data, reason.data).then(() => reply(true), () => reply(false));
+        return;
+      }
+      if (current.isolating || typeof frame.ok !== 'boolean' || (frame.retryable !== undefined && typeof frame.retryable !== 'boolean')) return;
+      current.finish(frame.ok ? { ok: true } : { ok: false, retryable: frame.retryable !== false, error: '流接收端未接管批次' });
     });
 
     if (authorization !== undefined) void authenticate(/^Bearer\s+(\S+)$/.exec(authorization)?.[1]);

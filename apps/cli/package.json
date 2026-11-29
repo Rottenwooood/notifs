@@ -5,11 +5,18 @@
   "type": "module",
   "main": "src/main.ts",
   "dependencies": {
+    "@notify-hub/adapters": "workspace:*",
     "@notify-hub/contracts": "workspace:*",
     "@notify-hub/core": "workspace:*",
     "@notify-hub/mcp": "workspace:*",
     "@notify-hub/server": "workspace:*",
     "@notify-hub/store": "workspace:*",
+    "better-sqlite3": "^12.4.1",
+    "ws": "^8.22.2",
     "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/ws": "^8.18.2"
   }
 }

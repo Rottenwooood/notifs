@@ -92,6 +92,18 @@ export interface MessageBatch {
   attempt: number;
   messages: IncomingMessage[];
 }
+export const StreamBatchSchema = z.object({
+  type: z.literal('batch'),
+  id: z.string().uuid(),
+  endpoint: name,
+  dispatchId: z.string().uuid(),
+  attempt: z.number().int().positive(),
+  messages: z.array(MessageSchema.extend({
+    id: z.string().uuid(),
+    source: name,
+    received_at: z.string(),
+  })).max(100),
+}).strict();
 export interface PublishResult {
   id: string;
   deduplicated: boolean;

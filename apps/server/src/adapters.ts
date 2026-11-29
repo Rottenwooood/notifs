@@ -47,20 +47,22 @@ export function startAdapters(service: AdapterService, token: string, onError: (
         renew.unref();
         const { delivery } = consumer.spec;
         const state = adapterState(service, token, delivery.kind, batch);
+        const isolate = async (messages: string[], reason: string) => {
+          await service.call('delivery.isolate', token, { ...currentLease, messages, reason }, claimSignal);
+          onError(new Error(`${endpoint} 已隔离 ${messages.length} 条消息：${reason}`));
+        };
         const result = await deliverBatch(delivery.kind, batch, delivery.config, {
           endpoint, attempt: batch.attempt, now: new Date(), signal: claimSignal,
           resolveSecret: name => process.env[name],
-          dispatchStream: connection && (batch => connection.dispatch(batch, claimSignal)),
+          dispatchStream: connection && (batch => connection.dispatch(batch, claimSignal, isolate)),
           state,
-          isolate: async (messages, reason) => {
-            await service.call('delivery.isolate', token, { ...currentLease, messages, reason });
-            onError(new Error(`${endpoint} 已隔离 ${messages.length} 条消息：${reason}`));
-          },
+          isolate,
         });
         if (!result.ok && claimSignal.aborted) throw claimSignal.reason;
         if (!result.ok && result.retryable) throw new Error(`${endpoint} 投递失败：${result.error}`);
         await service.call(result.ok ? 'delivery.ack' : 'delivery.fail', token, lease);
         lease = undefined;
+        if (result.ok) connection?.confirm(batch.id);
         if (!result.ok) onError(new Error(`${endpoint} 不可重试的投递错误：${result.error}；批次已保留为 held`));
         backoff = 0;
       } catch (err) {

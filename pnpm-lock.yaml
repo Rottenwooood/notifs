@@ -45,6 +45,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@notify-hub/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@notify-hub/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -60,9 +63,22 @@ importers:
       '@notify-hub/store':
         specifier: workspace:*
         version: link:../../packages/store
+      better-sqlite3:
+        specifier: ^12.4.1
+        version: 12.11.1
+      ws:
+        specifier: ^8.22.2
+        version: 8.22.2
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.13
+        version: 7.6.13
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
 
   apps/feishu-inbound:
     dependencies:
