@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { closeCodexHost, deliverBatch, validateDelivery } from '@notify-hub/adapters';
 import { EndpointSchema, STREAM_REPLACED_CODE, StreamBatchSchema, type AdapterState, type Json, type SendResult } from '@notify-hub/contracts';
 import { readRetentionDays } from '../../server/src/config.ts';
-import { acquireInstanceLock } from '../../shared/instance-lock.ts';
+import { acquireInstanceLock } from '@notify-hub/store';
 
 type Flags = Record<string, string | true>;
 type StreamBatch = ReturnType<typeof StreamBatchSchema.parse>;

@@ -1,8 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireInstanceLock } from '../apps/shared/instance-lock.ts';
+import { acquireInstanceLock } from '@notify-hub/store';
+
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, unlinkSync: vi.fn(fs.unlinkSync) };
+});
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const fn of cleanup.splice(0).reverse()) fn(); });
@@ -28,6 +33,22 @@ describe('Feishu instance lock', () => {
     const release = acquireInstanceLock(path, 'bridge');
     expect(readFileSync(path, 'utf8').trim()).toBe(String(process.pid));
     release();
+  });
+
+  it('takes over when an external cleanup removes the stale lock first', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'notifs-feishu-lock-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'bridge.lock');
+    writeFileSync(path, '999999\n');
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(unlinkSync).mockImplementationOnce(target => {
+      expect(target).toBe(path);
+      fs.unlinkSync(target);
+      fs.unlinkSync(target);
+    });
+    const release = acquireInstanceLock(path, 'bridge');
+    try { expect(readFileSync(path, 'utf8').trim()).toBe(String(process.pid)); }
+    finally { release(); }
   });
 
   it('recovers a stale lock while another live process is still contending', () => {

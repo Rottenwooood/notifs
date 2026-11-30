@@ -12,6 +12,12 @@ function alive(pid: number): boolean {
   }
 }
 
+function unlinkIfExists(path: string): void {
+  try { unlinkSync(path); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
 /**
  * Publish the PID atomically so a simultaneous startup never sees an empty lock.
  * Stale PID files are removed; a live owner is never preempted.
@@ -51,11 +57,9 @@ export function acquireInstanceLock(path: string, label: string, pid = process.p
           checkOwner(incumbent);
           for (const name of readdirSync(contenders)) {
             if (name === entry || !/^\d+\.[a-f0-9-]+$/.test(name) || alive(Number(name.split('.')[0]))) continue;
-            try { unlinkSync(join(contenders, name)); } catch (error) {
-              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            }
+            unlinkIfExists(join(contenders, name));
           }
-          if (incumbent !== undefined) unlinkSync(path);
+          if (incumbent !== undefined) unlinkIfExists(path);
           if (!link()) {
             checkOwner(owner());
             throw new Error(`无法取得 ${label} 单实例锁`);

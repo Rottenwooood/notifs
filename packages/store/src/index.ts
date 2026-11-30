@@ -8,6 +8,9 @@ import {
   MessagingError, type EndpointSpec, type IncomingMessage, type MessageBatch,
   type MessageInput, type PublishResult, type SubscriptionSpec, type Json,
 } from '@notify-hub/contracts';
+
+export { acquireInstanceLock } from './instance-lock.ts';
+
 export interface Identity { id: string; name: string; tokenHash: string; manager: boolean; enabled: boolean }
 export const sha256 = (input: string) => createHash('sha256').update(input).digest('hex');
 

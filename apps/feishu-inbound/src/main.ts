@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import * as lark from '@larksuiteoapi/node-sdk';
 import { feishuMessageFromEvent, resolveReplySecret, startFeishuInbound } from '@notify-hub/adapters';
 import { MessageClient } from '@notify-hub/core';
-import { acquireInstanceLock } from '../../shared/instance-lock.ts';
+import { acquireInstanceLock } from '@notify-hub/store';
 
 const baseUrl = process.env.NOTIFS_BASE_URL ?? 'http://127.0.0.1:7710';
 const token = process.env.NOTIFS_TOKEN;
