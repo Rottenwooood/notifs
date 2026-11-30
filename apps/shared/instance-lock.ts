@@ -1,6 +1,7 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 
 function alive(pid: number): boolean {
   try {
@@ -32,34 +33,42 @@ export function acquireInstanceLock(path: string, label: string, pid = process.p
       throw new Error(`${label} 已在运行 (pid ${value})`);
     }
   };
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        linkSync(candidate, path);
-        let released = false;
-        return () => {
-          if (released) return;
-          released = true;
-          try { unlinkSync(path); } catch { /* already removed */ }
-        };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        checkOwner(owner());
-        // Only one contender may remove a stale lock. Recheck for a new owner after that check.
-        for (const name of readdirSync(contenders)) {
-          if (name === entry || !/^\d+\.[a-f0-9-]+$/.test(name)) continue;
-          checkOwner(Number(name.split('.')[0]));
-          try { unlinkSync(join(contenders, name)); } catch (cause) {
-            if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
-          }
-        }
-        checkOwner(owner());
-        try { unlinkSync(path); } catch (cause) {
-          if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
-        }
-      }
+  const link = () => {
+    try { linkSync(candidate, path); return true; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      return false;
     }
-    throw new Error(`无法取得 ${label} 单实例锁`);
+  };
+  try {
+    if (!link()) {
+      checkOwner(owner());
+      // Serialize stale-lock removal across processes, including contenders that arrive late.
+      const recovery = new Database(join(contenders, 'recovery.db'));
+      try {
+        recovery.transaction(() => {
+          const incumbent = owner();
+          checkOwner(incumbent);
+          for (const name of readdirSync(contenders)) {
+            if (name === entry || !/^\d+\.[a-f0-9-]+$/.test(name) || alive(Number(name.split('.')[0]))) continue;
+            try { unlinkSync(join(contenders, name)); } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            }
+          }
+          if (incumbent !== undefined) unlinkSync(path);
+          if (!link()) {
+            checkOwner(owner());
+            throw new Error(`无法取得 ${label} 单实例锁`);
+          }
+        }).immediate();
+      } finally { recovery.close(); }
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      try { unlinkSync(path); } catch { /* already removed */ }
+    };
   } finally {
     unlinkSync(candidate);
   }

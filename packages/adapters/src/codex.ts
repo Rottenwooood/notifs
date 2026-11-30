@@ -14,7 +14,7 @@ interface CodexConfig extends SessionRouting {
 }
 
 const HOST_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'CODEX_HOME', 'OPENAI_API_KEY'];
-const TURN_CONFLICT = /active turn|turn .*in progress/i;
+const TURN_CONFLICT = /active turn|turn .*in progress|expectedTurnId/i;
 let client: CodexClient | undefined;
 
 function host(ctx: DeliveryContext): CodexClient {

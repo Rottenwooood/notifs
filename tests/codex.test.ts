@@ -97,6 +97,22 @@ it.each(['new-turn', undefined])('turn/steer 返回过期 ID 后校准活跃轮�
   expect(rpc.mock.calls.map(([method]) => method)).toEqual(['thread/resume', 'turn/steer', 'thread/read', running ? 'turn/steer' : 'turn/start']);
 });
 
+it('连续切换轮次用完内联插话重试后，交回调度器退避', async () => {
+  let turns = 0;
+  rpc.mockImplementation(async method => {
+    if (method === 'thread/resume' || method === 'thread/read') {
+      return { thread: { id: 'thread-id', turns: [{ id: `turn-${++turns}`, status: 'inProgress' }] } };
+    }
+    if (method === 'turn/steer') throw new CodexRpcError(-32600, 'expectedTurnId mismatch');
+    throw new Error(method);
+  });
+  const batch: MessageBatch = { id: 'steer-conflicts', endpoint: 'codex', lease: '', lease_until: 0, attempt: 1, messages: [] };
+  await expect(deliverBatch('codex', batch, { thread: 'thread-id', user_prompt: true, delivery: 'steer' }, {
+    endpoint: 'codex', attempt: 1, now: new Date(0), resolveSecret: () => '/test/codex',
+  })).resolves.toMatchObject({ ok: false, retryable: true, error: expect.stringContaining('expectedTurnId mismatch') });
+  expect(rpc.mock.calls.filter(([method]) => method === 'turn/steer')).toHaveLength(4);
+});
+
 it('活跃轮次已结束时在租约内重试，持续轮次冲突有上限', async () => {
   let starts = 0;
   rpc.mockImplementation(async method => {
