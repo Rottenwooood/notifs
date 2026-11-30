@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import WebSocket from 'ws';
 import { KernelHost } from '../apps/server/src/kernel-host.ts';
 import { StreamGateway } from '../apps/server/src/stream-gateway.ts';
 import { startAdapters } from '../apps/server/src/adapters.ts';
