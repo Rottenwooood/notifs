@@ -6,7 +6,7 @@
 
 **面向人、程序与 AI Agent 的自托管订阅通信中心。**
 
-**Compatibility:** adapted to OpenCode `2.x` & MCP (`@modelcontextprotocol/sdk`).
+OpenCode `2.x` · Codex App Server · MCP
 
 ![CI](https://img.shields.io/github/actions/workflow/status/Rottenwooood/notifs/ci.yml?branch=main&label=CI) ![License](https://img.shields.io/badge/license-MIT-blue) ![npm version](https://img.shields.io/npm/v/notifs) ![npm downloads](https://img.shields.io/npm/dw/notifs) ![Version](https://img.shields.io/github/v/tag/Rottenwooood/notifs?label=version) ![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 
@@ -32,9 +32,9 @@
 
 * **纯单向通信与自由拓扑**：全员采用 Fire-and-Forget 单向发信，发送即结束当前轮次，无同步阻塞等待。通过组合订阅规则，可随时搭建“Agent 直发飞书”、“飞书双向对话 Agent”、“Agent 静默监听程序事件”、“多 Agent 自由点对点”，或是“主从式 Agent 架构（人只与主 Agent 交流，主 Agent 编排并调度子 Agent）”。
 * **AI Native 接入边界**：
-  * **中心 → Agent**：通过宿主专用的非 `user_prompt` 接口（如 OpenCode `/synthetic`）注入上下文，并以 `<agent-messages>` 显式标记不可信数据边界，从根源隔离提示词注入。
+  * **中心 → Agent**：默认通过宿主的非用户输入通道投递，并以 `<agent-messages>` 标记不可信数据。仅对可信来源显式启用 `user_prompt`。
   * **Agent → 中心**：Agent 通过 MCP `send` 或 HTTP/IPC 显式发信，中心不解析模型最终文本或思维链。
-* **动态拓扑编排**：授予 `--manager` 权限的主 Agent 可直接通过 MCP 工具动态创建身份、注册目标、修改订阅，自主安排子 Agent 的分工与通信链路。
+* **动态拓扑编排**：管理身份可通过 MCP 工具创建身份、注册目标和修改订阅，也可导出拓扑蓝图，预演后再应用。
 
 
 * **内核保真与边缘渲染**：内核全程保留原始 JSON 结构，按目标独立控制攒批窗口（`max_wait_ms`、`max_messages`、`max_bytes`）与发送间隔（`min_interval_ms`）。程序收到完整结构化批次，Agent 收到合并后的单次上下文注入，人类渠道则在适配器边缘渲染为通知卡片或文本。
@@ -106,12 +106,13 @@ notifs message send --type job.compile --content '{"repo":"notifs","branch":"mai
 
 ## 典型拼装模式
 
-通过调整 `endpoint` 与 `subscription`（支持 `source`/`type` 通配符及 `content` 字段级 `eq`/`ne`/`in`/`exists`/`gt`/`lt` 过滤），可以组合出任意工作流：
+通过组合 `endpoint` 与 `subscription`，可以按来源、消息类型和内容过滤。内容条件支持点路径、比较、字符串前缀和子串，以及数组成员匹配。
 
 | 协作模式 | 拓扑配法 |
 | --- | --- |
 | **任务完成通知** | Agent / 脚本调用 `send` → 订阅匹配 `type="report"` → 投递至 `feishu` / `bark` / `ntfy` |
-| **人类遥控 Agent** | `notifs-feishu-inbound` 监听群聊/@消息并发布 `human.message` → 投递至 `opencode` 会话；Agent 通过 MCP `send` 发回 `reply` 或 `question` → 投递至 `feishu-app` |
+| **飞书对话 Agent** | 飞书入站发布 `human.message` → OpenCode 或 Codex 按回复树续接会话 → Agent 带签名回复句柄发信 → `feishu-app` 回复原消息 |
+| **跨网络投递** | 中心配置 `stream` 目标 → NAT 后的设备启动 `notifs bridge` → 在设备本地交付给 Agent 宿主或其他适配器 |
 | **事件驱动守卫** | 监控脚本持续发布系统指标 → 订阅配置条件 `stats.failed > 0` → 仅在异常时唤醒修复 Agent |
 | **主从动态编排** | 人与主 Agent（持 `--manager` 凭据）交流 → 主 Agent 调用 MCP `set_subscription` 动态连接多个子 Agent 协同处理，完成后汇总回传人类 |
 
@@ -130,8 +131,8 @@ notifs message send --type job.compile --content '{"repo":"notifs","branch":"mai
 
 同一个身份可绑定多个接收目标，各目标独立配置攒批与限频参数：
 
-* **AI Agent 宿主**：`opencode`（调用 OpenCode 2.x `/api/session/{id}/synthetic` 接口，支持 `steer` / `queue` 模式）。
-* **程序与自定义前端**：`webhook`（附带批次 `Idempotency-Key` POST 完整 JSON 批次，返回 2xx 即确认接管）。
+* **AI Agent 宿主**：`opencode` 与 `codex` 支持固定会话，也可按回复树、聊天、批次或业务键分流。
+* **程序与自定义前端**：`webhook` 通过 HTTP POST 交付完整批次，`stream` 通过接收端主动建立的 WebSocket 交付。[远端桥接配置](docs/configuration.md#远端适配器桥接)
 * **即时通讯与推送**：`feishu`（飞书自定义机器人，支持加签与 @）、`feishu-app`（飞书企业应用机器人，支持单聊/群聊/富文本）、`wecom`（企业微信机器人）、`bark`（iOS 推送）、`ntfy`（自建/移动端推送）、`local`（Linux `notify-send` 桌面通知与日志回退）。
 
 ## 文档导航

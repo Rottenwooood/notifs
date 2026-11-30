@@ -1,16 +1,18 @@
 # Changelog
 
-## 0.2.2 — 2026-11-24
+## 0.2.2 — 2026-11-30
 
 ### Added
 
-- `feishu-app` 新增 `msgType: "card"`：按消息分节、`lark_md` 渲染、`severity` 决定标题栏配色、`url` 生成按钮。
-- `maxCardChars` 控制单张卡片正文上限，超出按行边界分片并标注段号，替代静默截断。
+- 飞书出站支持富文本、卡片和签名原消息回复。长消息按请求字节数分片，重投时沿用已记录的分片进度。
+- 新增 Codex App Server 适配器。Codex 与 OpenCode 可按固定会话、回复树、聊天、批次或业务键分流。
+- 新增反向 WebSocket `stream` 目标和 `notifs bridge`，把批次交付到 NAT 后的设备。支持长任务回执续期、重连、本地状态恢复和可选 CORS 来源配置。
+- 新增拓扑蓝图导出、应用和预演，目标与队列状态按身份权限可见。订阅新增 `prefix`、`contains` 和 `has` 条件。
 
 ### Changed
 
-- `feishu-app` 改为批次适配器，卡片形态直接读取 `MessageBatch`，不再经过 `renderBatch` 压平后丢失 `markdown` 与 `url`。
-- 分片发送中途失败时返回不可重试，避免重试把已发出的卡片再发一遍。
+- 投递循环按事件唤醒。可隔离单条异常消息，让同批合法消息继续投递。
+- 中心的适配器状态纳入 SQLite 在线备份。已有 `adapter-state/` 在升级时自动导入，原目录保留为归档。
 
 ## 0.2.1 — 2026-11-14
 

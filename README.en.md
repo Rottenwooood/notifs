@@ -6,7 +6,7 @@
 
 **A self-hosted subscription messaging hub for people, programs and AI agents.**
 
-**Compatibility:** adapted to OpenCode `2.x` & MCP (`@modelcontextprotocol/sdk`).
+OpenCode `2.x` · Codex App Server · MCP
 
 ![CI](https://img.shields.io/github/actions/workflow/status/Rottenwooood/notifs/ci.yml?branch=main&label=CI) ![License](https://img.shields.io/badge/license-MIT-blue) ![npm version](https://img.shields.io/npm/v/notifs) ![npm downloads](https://img.shields.io/npm/dw/notifs) ![Version](https://img.shields.io/github/v/tag/Rottenwooood/notifs?label=version) ![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 
@@ -32,9 +32,9 @@ person / program / agent ── HTTP · Unix IPC · MCP ──→ identity auth 
 
 * **One-way messaging and arbitrary topologies**: every participant uses fire-and-forget publishing — sending ends the current turn, with no synchronous wait. Composing subscription rules is enough to build "agent posts to Feishu", "Feishu drives a two-way agent conversation", "agent silently watches program events", "agents message each other directly", or a master/worker layout where humans talk only to the coordinator agent, which schedules its sub-agents.
 * **AI-native integration boundary**:
-  * **Hub → agent**: context is injected through host-specific non-`user_prompt` interfaces (e.g. OpenCode `/synthetic`), and marked with `<agent-messages>` as untrusted data, so prompt injection is isolated at the boundary.
+  * **Hub → agent**: adapters default to host channels for non-user input and mark the payload as untrusted with `<agent-messages>`. Enable `user_prompt` explicitly for trusted sources.
   * **Agent → hub**: agents publish explicitly through MCP `send` or HTTP/IPC; the hub never parses model output or reasoning traces.
-* **Dynamic topology orchestration**: a manager agent holding `--manager` credentials can create identities, register endpoints and rewrite subscriptions through MCP tools, arranging the division of labour and the communication paths of its sub-agents itself.
+* **Dynamic topology orchestration**: managers can create identities, endpoints and subscriptions through MCP tools. Topology blueprints can be exported and previewed before applying.
 
 * **Faithful core, rendering at the edge**: the core keeps the original JSON structure end to end and controls batching (`max_wait_ms`, `max_messages`, `max_bytes`) and pacing (`min_interval_ms`) per target independently. Programs receive the full structured batch, agents receive one merged context injection, and human channels render notification cards or text inside the adapter.
 * **Symmetric, extensible adapter model**: adding a platform or a custom front end means writing an inbound publish bridge (event → `send`) or registering an outbound deliverer (batch → delivery); routing and storage stay untouched.
@@ -105,12 +105,13 @@ notifs message send --type job.compile --content '{"repo":"notifs","branch":"mai
 
 ## Common topologies
 
-Adjusting `endpoint` and `subscription` (glob `source`/`type`, plus field-level `eq`/`ne`/`in`/`exists`/`gt`/`lt` filters over `content`) covers arbitrary workflows:
+Combine endpoints and subscriptions to filter by source, message type and content. Content predicates support dotted paths, comparisons, string prefixes and substrings, and array membership.
 
 | Pattern | How to wire it |
 | --- | --- |
 | **Task completion notice** | an agent or script calls `send` → subscription matches `type="report"` → delivered to `feishu` / `bark` / `ntfy` |
-| **Human steers an agent** | `notifs-feishu-inbound` listens to group/@ messages and publishes `human.message` → delivered to an `opencode` session; the agent answers with `reply` or `question` through MCP `send` → delivered to `feishu-app` |
+| **Chat with an agent in Feishu** | Feishu inbound publishes `human.message` → OpenCode or Codex resumes the session for the reply tree → the agent sends a message with the signed reply handle → `feishu-app` replies to the original message |
+| **Delivery across networks** | Configure a `stream` endpoint on the hub → run `notifs bridge` on a device behind NAT → deliver locally to an agent host or another adapter |
 | **Event-driven guard** | a monitor publishes system metrics continuously → subscription condition `stats.failed > 0` → only wakes the repair agent on failure |
 | **Master/worker orchestration** | humans talk to a coordinator agent (holding `--manager`) → that agent calls MCP `set_subscription` to wire sub-agents together, then reports back |
 
@@ -129,8 +130,8 @@ All inbound paths share one identity model, one idempotency contract (`Idempoten
 
 One identity can own several endpoints, each with its own batching and pacing settings:
 
-* **AI agent hosts**: `opencode` (calls the OpenCode 2.x `/api/session/{id}/synthetic` endpoint; supports `steer` and `queue`).
-* **Programs and custom front ends**: `webhook` (POSTs the full JSON batch with a batch `Idempotency-Key`; a 2xx response means taken over).
+* **AI agent hosts**: `opencode` and `codex` support fixed sessions and routing by reply tree, chat, batch or business key.
+* **Programs and custom front ends**: `webhook` sends a full batch over HTTP POST. `stream` delivers over a WebSocket opened by the receiver. [Remote bridge configuration](docs/configuration.md#远端适配器桥接)
 * **Chat and push channels**: `feishu` (custom bot webhook, signing and @mentions), `feishu-app` (Feishu app bot; direct chats, groups, rich text), `wecom` (WeCom bot), `bark` (iOS push), `ntfy` (self-hosted or hosted push), `local` (Linux `notify-send` with log fallback).
 
 ## Documentation
