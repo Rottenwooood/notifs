@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "vars": [
+    "OPENCODE_URL",
+    "JUDGE_OPENCODE_URL",
+    "CODEX_CWD",
+    "BARK_KEY"
+  ],
+  "identities": [
+    { "name": "racer-opencode", "manager": false },
+    { "name": "racer-codex", "manager": false },
+    { "name": "judge-agent", "manager": false },
+    { "name": "human-mobile", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "race/opencode",
+      "owner": "racer-opencode",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${OPENCODE_URL}",
+          "session_mode": "batch"
+        }
+      }
+    },
+    {
+      "name": "race/codex",
+      "owner": "racer-codex",
+      "delivery": {
+        "kind": "codex",
+        "config": {
+          "session_mode": "batch",
+          "cwd": "${CODEX_CWD}"
+        }
+      }
+    },
+    {
+      "name": "race/judge",
+      "owner": "judge-agent",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${JUDGE_OPENCODE_URL}",
+          "session_mode": "key",
+          "session_key": "content.race_id",
+          "session_key_scope": "shared"
+        }
+      },
+      "max_wait_ms": 30000,
+      "max_messages": 10
+    },
+    {
+      "name": "race/human-bark",
+      "owner": "human-mobile",
+      "delivery": {
+        "kind": "bark",
+        "config": {
+          "key": "${BARK_KEY}"
+        }
+      }
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "race-fanout-opencode",
+      "endpoint": "race/opencode",
+      "source": "owner",
+      "type": "rfc.ask"
+    },
+    {
+      "name": "race-fanout-codex",
+      "endpoint": "race/codex",
+      "source": "owner",
+      "type": "rfc.ask"
+    },
+    {
+      "name": "race-collect-opencode",
+      "endpoint": "race/judge",
+      "source": "racer-opencode",
+      "type": "rfc.proposal"
+    },
+    {
+      "name": "race-collect-codex",
+      "endpoint": "race/judge",
+      "source": "racer-codex",
+      "type": "rfc.proposal"
+    },
+    {
+      "name": "race-verdict-to-human",
+      "endpoint": "race/human-bark",
+      "source": "judge-agent",
+      "type": "rfc.verdict"
+    }
+  ]
+}

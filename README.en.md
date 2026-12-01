@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · English
 
-**A self-hosted subscription messaging hub for people, programs and AI agents.**
+**A composable local pub-sub bus for humans, scripts, and AI agents — wire any collaboration topology with subscriptions.**
 
 OpenCode `2.x` · Codex App Server · MCP
 
@@ -13,129 +13,153 @@ OpenCode `2.x` · Codex App Server · MCP
 ---
 </div>
 
-`notifs` treats people, programs and AI agents as peer communication nodes. Any participant holding an identity token can publish a `{ type, content }` message one-way; the hub persists it, batches and rate-limits it per subscriber, and actively pushes it to the target adapter according to subscription rules.
+**Stop writing one-off glue code between your scripts, AI agents, and chat apps.**
 
-The core deliberately has no team roles, task flows or session locks. Every collaboration topology is assembled freely from three pieces: **identity + endpoint + subscription**.
+`notifs` deliberately omits hardcoded team roles, workflow graphs, and session locks. Instead, it treats **humans (Feishu / WeCom / mobile push)**, **scripts & services**, and **AI agents (OpenCode / Codex)** as equal peer nodes. Any identity holding a token publishes `{ type, content }` fire-and-forget; the SQLite WAL hub persists messages, routes them by subscription predicates, batches and rate-limits per target, and pushes to outbound adapters.
 
-```text
-person / program / agent ── HTTP · Unix IPC · MCP ──→ identity auth & publish (type + content)
-                                                          │
-                                                   subscription match & durable queue
-                                                          │
-                                              per-target batching · rate limit · push
-                                                          ↓
-                                  program webhook  /  agent host non-user channel  /  human channels
+Every collaboration pattern is freely assembled from three primitives — **Identity + Endpoint + Subscription** — and manager agents can even mutate the live topology at runtime via MCP.
 
-```
+<p align="center">
+  <img src="docs/assets/architecture.en.svg" alt="notifs architecture overview" width="100%" />
+</p>
 
-## Core features
+## What `notifs` is NOT (Why `notifs`?)
 
-* **One-way messaging and arbitrary topologies**: every participant uses fire-and-forget publishing — sending ends the current turn, with no synchronous wait. Composing subscription rules is enough to build "agent posts to Feishu", "Feishu drives a two-way agent conversation", "agent silently watches program events", "agents message each other directly", or a master/worker layout where humans talk only to the coordinator agent, which schedules its sub-agents.
-* **AI-native integration boundary**:
-  * **Hub → agent**: adapters default to host channels for non-user input and mark the payload as untrusted with `<agent-messages>`. Enable `user_prompt` explicitly for trusted sources.
-  * **Agent → hub**: agents publish explicitly through MCP `send` or HTTP/IPC; the hub never parses model output or reasoning traces.
-* **Dynamic topology orchestration**: managers can create identities, endpoints and subscriptions through MCP tools. Topology blueprints can be exported and previewed before applying.
+Despite the name, push notifications are only one outbound adapter:
 
-* **Faithful core, rendering at the edge**: the core keeps the original JSON structure end to end and controls batching (`max_wait_ms`, `max_messages`, `max_bytes`) and pacing (`min_interval_ms`) per target independently. Programs receive the full structured batch, agents receive one merged context injection, and human channels render notification cards or text inside the adapter.
-* **Symmetric, extensible adapter model**: adding a platform or a custom front end means writing an inbound publish bridge (event → `send`) or registering an outbound deliverer (batch → delivery); routing and storage stay untouched.
-* **Single-node durability**: messages and each target's delivery responsibility are written atomically to SQLite WAL. The hub itself drives lease renewal, retry, held and resume states, and supports online hot backup plus automatic cleanup of expired messages.
+* **Not just a push relay (e.g. ntfy / Apprise)**: Push tools only fan out one-way alerts to humans. `notifs` handles **two-way, multi-hop, predicate-routed messaging and session continuity** across humans, scripts, and agents.
+* **Not a heavy agent orchestration framework (e.g. LangGraph / CrewAI)**: Zero lock-in to a language, model, or runtime loop. Anything that speaks HTTP, Unix IPC, or MCP plugs right in.
+* **Not a distributed broker cluster (e.g. Kafka / NATS)**: Single-node Node.js + SQLite WAL with zero external infrastructure — built-in **Feishu long-connection inbound, reverse WebSocket NAT bridging, token-saving batching, and untrusted agent injection boundaries**.
+
+## Endless Topologies from One Primitive Set
+
+Combining peer node types (Human / Script / Agent), JSON content predicates (`all[]`), temporal controls (`max_wait_ms`, `min_interval_ms`, `paused`), session routing (`fixed` / `thread` / `chat` / `batch` / `key`), and MCP topology tools unlocks a wide spectrum of practical and unconventional graphs:
+
+<p align="center">
+  <img src="docs/assets/topologies.en.svg" alt="notifs composable topologies" width="100%" />
+</p>
+
+Ready-to-apply blueprints for all six patterns live in [`examples/topologies/`](examples/topologies/README.md):
+
+| Recipe | How it works | Blueprint |
+| --- | --- | --- |
+| **Chat with Local Agent via Feishu** | Feishu long-connection inbound + reverse WebSocket NAT bridge; resumes OpenCode/Codex by reply tree | [`01-feishu-coding-agent.json`](examples/topologies/01-feishu-coding-agent.json) |
+| **Zero-Code Review Loop** | `approved=false` routes back to Coder; `approved=true` breaks the cycle and notifies humans | [`02-red-blue-review-loop.json`](examples/topologies/02-red-blue-review-loop.json) |
+| **Time-Folded & Nightly Batching** | Fold burst alerts with `max_wait_ms` to save tokens, or keep endpoints `paused: true` by day and `resume` at night | [`03-time-folded-night-batch.json`](examples/topologies/03-time-folded-night-batch.json) |
+| **Silent Audit & Memory Tap** | Mirror live human-agent traffic to a silent observer agent for async memory extraction or compliance checks | [`04-shadow-memory-tap.json`](examples/topologies/04-shadow-memory-tap.json) |
+| **Multi-Agent Race & Judge** | Fan out one `rfc.ask` to both OpenCode and Codex; collect proposals into a keyed judge agent, then notify mobile | [`05-multi-agent-race.json`](examples/topologies/05-multi-agent-race.json) |
+| **NAT Bridge + Dynamic MCP Mesh** | Pair a hub `stream` endpoint with `notifs bridge` behind NAT, plus a `--manager` coordinator for runtime wiring | [`06-nat-bridge-and-mcp-manager.json`](examples/topologies/06-nat-bridge-and-mcp-manager.json) |
 
 ## Quick start
 
 ### Install and run
 
-Install globally from npm:
-
 ```sh
 npm install -g notifs
 notifs init
 notifs start
-
 ```
 
-Or build and run from source:
+Or build from source:
 
 ```sh
 pnpm install && pnpm build
 node dist/cli.mjs init
 node dist/cli.mjs start
-
 ```
 
-A systemd user service keeps it running:
+Install as a systemd user service:
 
 ```sh
 notifs service install
 systemctl --user daemon-reload
 systemctl --user enable --now notifs
-
 ```
 
-### Assemble a channel in 30 seconds
+### Wire an "Alert → Agent Triage → Human Notice" loop in 30 seconds
 
-`notifs init` creates the root controller credential (identity `owner` by default). The following creates a worker identity, binds a webhook receiver, routes messages to it and publishes one:
+`notifs init` creates the root controller identity (`owner`). Wire a predicate-filtered loop in four commands:
 
 ```sh
-# 1. A normal identity, plus a manager identity allowed to orchestrate topology
-notifs identity add worker
+# 1. Create identities (plus a --manager identity for dynamic MCP orchestration)
+notifs identity add monitor
+notifs identity add ops-agent
 notifs identity add coordinator --manager
 
-# 2. Give the worker a receiving endpoint (webhook adapter)
+# 2. Bind endpoints (batch agent input for 5s to avoid noisy wakeups)
 notifs endpoint put --config '{
-  "name": "worker-hook",
-  "owner": "worker",
+  "name": "agent/ops",
+  "owner": "ops-agent",
+  "max_wait_ms": 5000,
   "delivery": {
-    "kind": "webhook",
-    "config": { "url": "http://127.0.0.1:9000/messages" }
+    "kind": "opencode",
+    "config": { "url": "http://127.0.0.1:4096", "session_mode": "batch" }
   }
 }'
-
-# 3. Route messages of type job.* published by owner to worker-hook
-notifs subscription put --config '{
-  "name": "dispatch-jobs",
-  "endpoint": "worker-hook",
-  "source": "owner",
-  "type": "job.*"
+notifs endpoint put --config '{
+  "name": "human/desktop",
+  "owner": "owner",
+  "delivery": { "kind": "local", "config": {} }
 }'
 
-# 4. Publish one-way (plain text or any JSON structure)
-notifs message send --type job.compile --content '{"repo":"notifs","branch":"main"}'
+# 3. Connect nodes with subscription rules & JSON content predicates
+notifs subscription put --config '{
+  "name": "wake-ops-on-failure",
+  "endpoint": "agent/ops",
+  "source": "owner",
+  "type": "metrics.*",
+  "all": [{ "field": "stats.failed", "op": "gt", "value": 0 }]
+}'
+notifs subscription put --config '{
+  "name": "ops-report-to-human",
+  "endpoint": "human/desktop",
+  "source": "ops-agent",
+  "type": "report.*"
+}'
 
+# 4. Publish fire-and-forget: wakes ops-agent only when stats.failed > 0
+notifs message send --type metrics.build --content '{"repo":"notifs","stats":{"failed":2}}'
 ```
 
-## Common topologies
+Or dry-run and apply an entire topology blueprint in one command:
 
-Combine endpoints and subscriptions to filter by source, message type and content. Content predicates support dotted paths, comparisons, string prefixes and substrings, and array membership.
+```sh
+notifs topology apply examples/topologies/02-red-blue-review-loop.json --vars-file vars.yaml --dry-run
+notifs topology apply examples/topologies/02-red-blue-review-loop.json --vars-file vars.yaml --tokens-file tokens.json
+```
 
-| Pattern | How to wire it |
-| --- | --- |
-| **Task completion notice** | an agent or script calls `send` → subscription matches `type="report"` → delivered to `feishu` / `bark` / `ntfy` |
-| **Chat with an agent in Feishu** | Feishu inbound publishes `human.message` → OpenCode or Codex resumes the session for the reply tree → the agent sends a message with the signed reply handle → `feishu-app` replies to the original message |
-| **Delivery across networks** | Configure a `stream` endpoint on the hub → run `notifs bridge` on a device behind NAT → deliver locally to an agent host or another adapter |
-| **Event-driven guard** | a monitor publishes system metrics continuously → subscription condition `stats.failed > 0` → only wakes the repair agent on failure |
-| **Master/worker orchestration** | humans talk to a coordinator agent (holding `--manager`) → that agent calls MCP `set_subscription` to wire sub-agents together, then reports back |
+## Core design
+
+* **Fire-and-forget messaging**: publishing ends the sender's turn immediately with zero synchronous blocking, fully decoupling producers and consumers.
+* **AI-native security boundary**:
+  * **Hub → agent**: defaults to host non-user channels with `<agent-messages>` untrusted data framing; enable `user_prompt: true` only for explicitly trusted sources.
+  * **Agent → hub**: agents publish explicitly via MCP `send` or HTTP/IPC; the hub never scrapes model output or reasoning traces.
+* **Faithful core, edge rendering**: preserves raw JSON end to end with per-target batching (`max_wait_ms`, `max_messages`, `max_bytes`) and pacing (`min_interval_ms`). Programs get structured batches, agents get one merged context injection, and human channels render cards or text at the edge.
+* **Live topology & blueprints**: `--manager` identities can create identities, bind endpoints, and rewire subscriptions via CLI, HTTP, or MCP, or export/dry-run/apply transactional YAML/JSON blueprints.
+* **Single-node durability**: atomic SQLite WAL persistence with lease renewal, exponential backoff retries, held/resume states, online hot backups, and automatic retention pruning.
 
 ## Integration matrix
 
-### Inbound (publish and manage)
+### Inbound (publish & manage)
 
-All inbound paths share one identity model, one idempotency contract (`Idempotency-Key`) and one subscription router. The optional `to` parameter narrows the matched targets; it never bypasses subscriptions.
+All inbound transports share one identity model, `Idempotency-Key` deduplication, and subscription router. Optional `to` narrows matched targets without bypassing subscriptions.
 
 * **HTTP API**: `POST /api/messages` with `Authorization: Bearer <token>`.
-* **Unix socket IPC**: low-latency local channel (default `notifs.sock`); the CLI and MCP both accept `--socket`.
-* **MCP server**: run `notifs mcp`. Every identity gets `send` and `inspect`; manager identities also get `create_identity`, `set_endpoint`, `set_subscription` and the rest of the orchestration tools.
-* **Platform bridge**: the separate `notifs-feishu-inbound` process supports Feishu long connections (no public IP required) and HTTP callbacks; it filters irrelevant group traffic and publishes `human.message` with an idempotency key.
+* **Unix socket IPC**: low-latency local channel (`notifs.sock`); supported by CLI and MCP via `--socket`.
+* **MCP server**: run `notifs mcp`. Every identity gets `send` and `inspect`; `--manager` identities unlock `create_identity`, `set_endpoint`, `set_subscription`, `export_topology`, and `apply_topology`.
+* **Platform bridge**: standalone `notifs-feishu-inbound` supports Feishu long connections (no public IP needed) and HTTP callbacks, filtering group noise and signing reply handles.
 
 ### Outbound (delivery adapters)
 
-One identity can own several endpoints, each with its own batching and pacing settings:
+One identity can own multiple endpoints with independent batching, pacing, and pause controls:
 
-* **AI agent hosts**: `opencode` and `codex` support fixed sessions and routing by reply tree, chat, batch or business key.
-* **Programs and custom front ends**: `webhook` sends a full batch over HTTP POST. `stream` delivers over a WebSocket opened by the receiver. [Remote bridge configuration](docs/configuration.md#远端适配器桥接)
-* **Chat and push channels**: `feishu` (custom bot webhook, signing and @mentions), `feishu-app` (Feishu app bot; direct chats, groups, rich text), `wecom` (WeCom bot), `bark` (iOS push), `ntfy` (self-hosted or hosted push), `local` (Linux `notify-send` with log fallback).
+* **AI agent hosts**: `opencode` and `codex` with `fixed`, `thread`, `chat`, `batch`, and `key` session modes.
+* **Programs & NAT traversal**: `webhook` (HTTP POST full batches) and `stream` (reverse WebSocket paired with `notifs bridge` behind NAT).
+* **Chat & push channels**: `feishu` (custom bot), `feishu-app` (app bot with DMs, groups, rich text, 2.0 cards, dynamic replies), `wecom` (WeCom bot), `bark` (iOS push), `ntfy` (self-hosted/hosted push), and `local` (Linux `notify-send` with log fallback).
 
 ## Documentation
 
+* [Topology Recipes Cookbook (6 ready-to-apply blueprints)](examples/topologies/README.md)
 * [Configuration and adapter parameters](docs/configuration.md)
 * [MCP integration and orchestration](docs/mcp.md)
 * [Agent integration contract](integrations/agent/README.md)

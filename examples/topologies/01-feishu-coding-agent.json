@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "vars": [
+    "OPENCODE_URL",
+    "FEISHU_CHAT_ID"
+  ],
+  "identities": [
+    { "name": "feishu-in", "manager": false },
+    { "name": "coding-agent", "manager": false },
+    { "name": "human-feishu", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "agent/opencode-thread",
+      "owner": "coding-agent",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${OPENCODE_URL}",
+          "session_mode": "thread",
+          "delivery": "steer",
+          "user_prompt": true
+        }
+      },
+      "max_wait_ms": 1500,
+      "min_interval_ms": 0,
+      "max_messages": 16
+    },
+    {
+      "name": "human/feishu-reply",
+      "owner": "human-feishu",
+      "delivery": {
+        "kind": "feishu-app",
+        "config": {
+          "receiveId": "${FEISHU_CHAT_ID}",
+          "receiveIdType": "chat_id",
+          "msgType": "card",
+          "replyPolicy": "dynamic"
+        }
+      },
+      "max_wait_ms": 1000,
+      "min_interval_ms": 0,
+      "max_messages": 8
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "feishu-to-agent",
+      "endpoint": "agent/opencode-thread",
+      "source": "feishu-in",
+      "type": "human.message"
+    },
+    {
+      "name": "agent-to-feishu",
+      "endpoint": "human/feishu-reply",
+      "source": "coding-agent",
+      "type": "reply.*"
+    }
+  ]
+}

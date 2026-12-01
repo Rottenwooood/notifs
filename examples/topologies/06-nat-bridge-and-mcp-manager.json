@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "vars": [],
+  "identities": [
+    { "name": "coordinator", "manager": true },
+    { "name": "home-lab-node", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "nat/home-lab-stream",
+      "owner": "home-lab-node",
+      "delivery": {
+        "kind": "stream",
+        "config": {}
+      },
+      "max_wait_ms": 1000,
+      "max_messages": 16
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "nat-dispatch-from-coordinator",
+      "endpoint": "nat/home-lab-stream",
+      "source": "coordinator",
+      "type": "remote.*"
+    }
+  ]
+}

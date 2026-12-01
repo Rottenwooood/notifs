@@ -38,10 +38,11 @@
     "notifs": "./dist/cli.mjs",
     "notifs-feishu-inbound": "./dist/feishu-inbound.mjs"
   },
-  "description": "Local subscription-based communication for agents, programs and people.",
+  "description": "Composable local pub-sub bus for humans, scripts, and AI agents (OpenCode, Codex, MCP).",
   "files": [
     "dist",
     "docs",
+    "examples",
     "integrations",
     "README.md",
     "README.en.md",
@@ -68,6 +69,10 @@
     "feishu",
     "cli",
     "self-hosted",
-    "sqlite"
+    "sqlite",
+    "pub-sub",
+    "opencode",
+    "codex",
+    "agent-bus"
   ]
 }

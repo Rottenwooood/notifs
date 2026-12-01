@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "vars": [
+    "CODER_OPENCODE_URL",
+    "REVIEWER_OPENCODE_URL",
+    "FEISHU_WEBHOOK_URL"
+  ],
+  "identities": [
+    { "name": "coder", "manager": false },
+    { "name": "reviewer", "manager": false },
+    { "name": "human", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "loop/coder",
+      "owner": "coder",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${CODER_OPENCODE_URL}",
+          "session_mode": "key",
+          "session_key": "content.task_id",
+          "session_key_scope": "shared",
+          "delivery": "steer"
+        }
+      },
+      "max_wait_ms": 2000,
+      "min_interval_ms": 5000
+    },
+    {
+      "name": "loop/reviewer",
+      "owner": "reviewer",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${REVIEWER_OPENCODE_URL}",
+          "session_mode": "key",
+          "session_key": "content.task_id",
+          "session_key_scope": "shared",
+          "delivery": "steer"
+        }
+      },
+      "max_wait_ms": 2000,
+      "min_interval_ms": 5000
+    },
+    {
+      "name": "loop/human-approved",
+      "owner": "human",
+      "delivery": {
+        "kind": "feishu",
+        "config": {
+          "webhook": "${FEISHU_WEBHOOK_URL}"
+        }
+      }
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "loop-dispatch-to-coder",
+      "endpoint": "loop/coder",
+      "source": "owner",
+      "type": "task.code"
+    },
+    {
+      "name": "loop-coder-to-reviewer",
+      "endpoint": "loop/reviewer",
+      "source": "coder",
+      "type": "code.submitted"
+    },
+    {
+      "name": "loop-reject-back-to-coder",
+      "endpoint": "loop/coder",
+      "source": "reviewer",
+      "type": "code.reviewed",
+      "all": [
+        { "field": "approved", "op": "eq", "value": false }
+      ]
+    },
+    {
+      "name": "loop-approve-to-human",
+      "endpoint": "loop/human-approved",
+      "source": "reviewer",
+      "type": "code.reviewed",
+      "all": [
+        { "field": "approved", "op": "eq", "value": true }
+      ]
+    }
+  ]
+}

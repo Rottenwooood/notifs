@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "vars": [
+    "PRIMARY_OPENCODE_URL",
+    "SHADOW_OPENCODE_URL",
+    "FEISHU_WEBHOOK_URL"
+  ],
+  "identities": [
+    { "name": "human-in", "manager": false },
+    { "name": "primary-agent", "manager": false },
+    { "name": "shadow-auditor", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "shadow/primary",
+      "owner": "primary-agent",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${PRIMARY_OPENCODE_URL}",
+          "session_mode": "chat",
+          "delivery": "steer"
+        }
+      }
+    },
+    {
+      "name": "shadow/memory-tap",
+      "owner": "shadow-auditor",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${SHADOW_OPENCODE_URL}",
+          "session_mode": "batch",
+          "delivery": "queue"
+        }
+      },
+      "max_wait_ms": 60000,
+      "min_interval_ms": 600000,
+      "max_messages": 64
+    },
+    {
+      "name": "shadow/audit-alerts",
+      "owner": "human-in",
+      "delivery": {
+        "kind": "feishu",
+        "config": {
+          "webhook": "${FEISHU_WEBHOOK_URL}"
+        }
+      }
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "shadow-main-input",
+      "endpoint": "shadow/primary",
+      "source": "human-in",
+      "type": "human.message"
+    },
+    {
+      "name": "shadow-tap-human",
+      "endpoint": "shadow/memory-tap",
+      "source": "human-in",
+      "type": "human.message"
+    },
+    {
+      "name": "shadow-tap-agent",
+      "endpoint": "shadow/memory-tap",
+      "source": "primary-agent",
+      "type": "reply.*"
+    },
+    {
+      "name": "shadow-escalate-risk",
+      "endpoint": "shadow/audit-alerts",
+      "source": "shadow-auditor",
+      "type": "audit.alert",
+      "all": [
+        { "field": "severity", "op": "in", "value": ["warn", "critical"] }
+      ]
+    }
+  ]
+}

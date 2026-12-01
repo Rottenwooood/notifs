@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>notifs — Composable Async Pub-Sub Bus for Humans, Scripts &amp; AI Agents</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181B'/%3E%3Cpath d='M9 16h6m0 0l6-6m-6 6l6 6' stroke='%2360A5FA' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='16' r='2.6' fill='%23FFFFFF'/%3E%3Ccircle cx='15.5' cy='16' r='2.8' fill='%233B82F6'/%3E%3Ccircle cx='22.5' cy='10' r='2.4' fill='%23FFFFFF'/%3E%3Ccircle cx='22.5' cy='22' r='2.4' fill='%23FFFFFF'/%3E%3C/svg%3E">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #FAFAF9;
+      --card: #FFFFFF;
+      --subtle: #F4F4F5;
+      --border: #E4E4E7;
+      --ink: #18181B;
+      --ink-2: #52525B;
+      --ink-3: #71717A;
+      --accent: #2563EB;
+      --accent-soft: #EFF6FF;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      background-color: var(--bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .dot-bg {
+      background-image: radial-gradient(#D4D4D8 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -24; }
+    }
+    .flow-dash {
+      animation: flowDash 1s linear infinite;
+    }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #D4D4D8; border-radius: 9999px; }
+  </style>
+</head>
+<body class="dot-bg text-zinc-900 selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Toast notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg transition-all">
+    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+    <span id="toastText">Copied</span>
+  </div>
+
+  <!-- Top Navbar (LayerFS-inspired crisp mono/editorial bar + custom geometric logo mark) -->
+  <header class="sticky top-0 z-40 border-b border-zinc-200/80 bg-[#FAFAF9]/92 backdrop-blur-md">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-2.5 sm:px-6">
+      <div class="flex items-center gap-3">
+        <a href="#top" class="group flex items-center gap-2.5">
+          <!-- Custom notifs Topology Logo Mark -->
+          <svg class="h-7 w-7 shrink-0 transition-transform duration-200 group-hover:scale-105" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#18181B"/>
+            <path d="M8.5 16H15M15 16L22.5 9.5M15 16L22.5 22.5" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="8.5" cy="16" r="2.4" fill="#FFFFFF"/>
+            <circle cx="15" cy="16" r="2.8" fill="#3B82F6"/>
+            <circle cx="22.5" cy="9.5" r="2.3" fill="#FFFFFF"/>
+            <circle cx="22.5" cy="22.5" r="2.3" fill="#FFFFFF"/>
+          </svg>
+          <span class="font-mono text-[15px] font-bold tracking-tight text-zinc-900">notifs</span>
+        </a>
+        <a href="https://github.com/Rottenwooood/notifs/releases" target="_blank" rel="noopener noreferrer" class="hidden items-center gap-1 rounded-full border border-zinc-200/90 bg-white px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 transition-colors sm:inline-flex">
+          <span>v0.2.2</span>
+          <span class="text-zinc-400">→</span>
+        </a>
+      </div>
+
+      <nav class="hidden items-center gap-1 rounded-full border border-zinc-200/80 bg-white/80 px-1.5 py-1 text-[13px] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] md:flex">
+        <a href="#ideas" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_ideas">核心机制</a>
+        <a href="#simulator" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_sim">实时模拟器</a>
+        <a href="#compare" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_compare">对比选型</a>
+        <a href="#quickstart" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_start">快速开始</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <div class="flex rounded-full border border-zinc-200 bg-white p-0.5 font-mono text-[11px] font-medium">
+          <button id="langZhBtn" type="button" class="rounded-full bg-zinc-900 px-2.5 py-1 text-white transition-colors">中文</button>
+          <button id="langEnBtn" type="button" class="rounded-full px-2.5 py-1 text-zinc-500 hover:text-zinc-900 transition-colors">EN</button>
+        </div>
+        <a href="https://github.com/Rottenwooood/notifs" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 font-mono text-[11px] font-semibold text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50 transition-colors">
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="mx-auto max-w-6xl px-4 pt-12 pb-14 sm:px-6 sm:pt-16 sm:pb-20">
+      <div class="grid items-center gap-10 lg:grid-cols-12">
+        <div class="lg:col-span-6">
+          <div class="mb-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-[11px] font-medium text-zinc-600 shadow-xs">
+            <span class="h-1.5 w-1.5 rounded-full bg-blue-600"></span>
+            <span class="font-mono">SQLite WAL · MIT · Node &gt;= 20</span>
+          </div>
+
+          <h1 class="text-3xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl sm:leading-[1.12]" data-i18n="hero_title">
+            发完即走的消息。<br>无限组合的拓扑。
+          </h1>
+
+          <p class="mt-4 text-base leading-relaxed text-zinc-600 sm:text-lg" data-i18n="hero_sub">
+            别再为每个脚本、Agent 和聊天软件写胶水代码。<code>notifs</code> 把<strong>人（飞书 / 企微 / Bark）</strong>、<strong>脚本</strong>和 <strong>AI Agent（OpenCode / Codex）</strong>拉平为同一种节点，用「身份 + 目标 + 订阅」自由连线。
+          </p>
+
+          <div class="mt-7 flex flex-wrap items-center gap-3">
+            <a href="#simulator" class="group inline-flex items-center gap-2 rounded-full bg-zinc-950 px-5 py-2.5 text-[13.5px] font-semibold tracking-wide text-white shadow-[0_2px_10px_rgba(24,24,27,0.18)] hover:-translate-y-0.5 hover:bg-zinc-800 transition-all">
+              <svg class="h-3.5 w-3.5 text-blue-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+              <span data-i18n="hero_cta_sim">体验实时拓扑模拟器</span>
+              <span class="font-mono text-zinc-400 group-hover:translate-y-0.5 transition-transform">↓</span>
+            </a>
+            <a href="#quickstart" class="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white px-5 py-2.5 text-[13.5px] font-semibold tracking-wide text-zinc-800 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 transition-all">
+              <svg class="h-3.5 w-3.5 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span data-i18n="hero_cta_start">30 秒跑通</span>
+            </a>
+          </div>
+
+          <!-- Unified Sleek Host Command Strip -->
+          <div class="mt-7 overflow-hidden rounded-xl border border-zinc-200/90 bg-white shadow-[0_2px_12px_rgba(24,24,27,0.04)]">
+            <div class="flex items-center justify-between border-b border-zinc-200/80 bg-zinc-50/80 px-2.5 py-1.5">
+              <div class="flex items-center gap-1">
+                <button type="button" data-host="opencode" class="host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all">OpenCode</button>
+                <button type="button" data-host="codex" class="host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Codex</button>
+                <button type="button" data-host="feishu" class="host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Feishu NAT</button>
+              </div>
+              <button id="copyHeroCmd" type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 transition-colors">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span data-i18n="btn_copy">复制</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2.5 bg-white px-3.5 py-3">
+              <span class="select-none font-mono text-xs font-bold text-blue-600">$</span>
+              <pre id="heroCmdCode" class="flex-1 overflow-x-auto font-mono text-[12px] font-medium text-zinc-800 scrollbar-thin">npm install -g notifs &amp;&amp; notifs init &amp;&amp; notifs start</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Live Architectural Canvas -->
+        <div class="lg:col-span-6">
+          <div class="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+            <div class="mb-3 flex items-center justify-between border-b border-zinc-100 pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                <span class="font-mono text-xs font-semibold text-zinc-700">notifs-hub · 127.0.0.1:7710</span>
+              </div>
+              <span class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-500" data-i18n="hero_diag_tag">单向发信 · 异步路由</span>
+            </div>
+
+            <svg viewBox="0 0 560 280" class="w-full h-auto" role="img" aria-label="notifs live architecture">
+              <defs>
+                <marker id="hArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                  <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#52525B"/>
+                </marker>
+                <marker id="hArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                  <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#2563EB"/>
+                </marker>
+              </defs>
+
+              <!-- Left peers -->
+              <rect x="12" y="24" width="128" height="52" rx="8" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1.2"/>
+              <text x="26" y="47" fill="#18181B" font-size="12" font-weight="600" data-svg-i18n="h_p1">人 / 飞书</text>
+              <text x="26" y="64" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="9.5">human.message</text>
+
+              <rect x="12" y="100" width="128" height="52" rx="8" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1.2"/>
+              <text x="26" y="123" fill="#18181B" font-size="12" font-weight="600" data-svg-i18n="h_p2">脚本 / CI</text>
+              <text x="26" y="140" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="9.5">metrics.failed</text>
+
+              <rect x="12" y="176" width="128" height="52" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+              <text x="26" y="199" fill="#1D4ED8" font-size="12" font-weight="600">AI Agent</text>
+              <text x="26" y="216" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="9.5">MCP send()</text>
+
+              <!-- Left edges -->
+              <path id="heroPath1" d="M140 50 C 175 50, 175 126, 206 126" fill="none" stroke="#D4D4D8" stroke-width="1.5"/>
+              <path id="heroPath2" d="M140 126 L 206 126" fill="none" stroke="#52525B" stroke-width="1.6" marker-end="url(#hArr)"/>
+              <path id="heroPath3" d="M140 202 C 175 202, 175 126, 206 126" fill="none" stroke="#D4D4D8" stroke-width="1.5"/>
+
+              <!-- Animated pulses on left -->
+              <circle r="3.5" fill="#2563EB">
+                <animateMotion dur="2.2s" repeatCount="indefinite" path="M140 50 C 175 50, 175 126, 206 126"/>
+              </circle>
+              <circle r="3.5" fill="#18181B">
+                <animateMotion dur="1.8s" repeatCount="indefinite" begin="0.6s" path="M140 126 L 206 126"/>
+              </circle>
+              <circle r="3.5" fill="#2563EB">
+                <animateMotion dur="2.0s" repeatCount="indefinite" begin="1.1s" path="M140 202 C 175 202, 175 126, 206 126"/>
+              </circle>
+
+              <!-- Center Hub -->
+              <rect x="212" y="24" width="144" height="204" rx="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>
+              <text x="226" y="48" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">notifs</text>
+              <rect x="296" y="34" width="48" height="18" rx="9" fill="#F4F4F5"/>
+              <text x="320" y="46.5" text-anchor="middle" fill="#52525B" font-family="JetBrains Mono, monospace" font-size="9">SQLite</text>
+              <line x1="212" y1="60" x2="356" y2="60" stroke="#E4E4E7" stroke-width="1"/>
+
+              <rect x="224" y="72" width="120" height="40" rx="6" fill="#FAFAF9" stroke="#E4E4E7" stroke-width="1"/>
+              <text x="284" y="90" text-anchor="middle" fill="#18181B" font-size="11" font-weight="600" data-svg-i18n="h_s1">Token &amp; 落盘</text>
+              <text x="284" y="104" text-anchor="middle" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="8.5">Idempotency-Key</text>
+
+              <rect x="224" y="122" width="120" height="42" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.1"/>
+              <text x="284" y="140" text-anchor="middle" fill="#1D4ED8" font-size="11" font-weight="600" data-svg-i18n="h_s2">订阅规则匹配</text>
+              <text x="284" y="155" text-anchor="middle" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="8.5">source · type · all[]</text>
+
+              <rect x="224" y="174" width="120" height="40" rx="6" fill="#FAFAF9" stroke="#E4E4E7" stroke-width="1"/>
+              <text x="284" y="192" text-anchor="middle" fill="#18181B" font-size="11" font-weight="600" data-svg-i18n="h_s3">攒批 &amp; 调度</text>
+              <text x="284" y="206" text-anchor="middle" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="8.5">batch · held · retry</text>
+
+              <!-- Control plane dashed loop -->
+              <path d="M76 228 L 76 260 L 284 260 L 284 233" fill="none" stroke="#2563EB" stroke-width="1.3" stroke-dasharray="4 3" class="flow-dash" marker-end="url(#hArrBlue)"/>
+              <rect x="122" y="249" width="124" height="18" rx="4" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+              <text x="184" y="261.5" text-anchor="middle" fill="#2563EB" font-size="9.5" font-weight="600" data-svg-i18n="h_ctrl">MCP 动态改写拓扑</text>
+
+              <!-- Right edges -->
+              <path d="M356 126 C 388 126, 388 50, 416 50" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-opacity="0.7" marker-end="url(#hArrBlue)"/>
+              <path d="M356 126 L 416 126" fill="none" stroke="#2563EB" stroke-width="1.5" marker-end="url(#hArrBlue)"/>
+              <path d="M356 126 C 388 126, 388 202, 416 202" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-opacity="0.7" marker-end="url(#hArrBlue)"/>
+
+              <circle r="3.5" fill="#2563EB">
+                <animateMotion dur="2.1s" repeatCount="indefinite" begin="0.3s" path="M356 126 C 388 126, 388 50, 416 50"/>
+              </circle>
+              <circle r="3.5" fill="#2563EB">
+                <animateMotion dur="1.7s" repeatCount="indefinite" begin="0.9s" path="M356 126 L 416 126"/>
+              </circle>
+              <circle r="3.5" fill="#2563EB">
+                <animateMotion dur="2.0s" repeatCount="indefinite" begin="1.4s" path="M356 126 C 388 126, 388 202, 416 202"/>
+              </circle>
+
+              <!-- Right peers -->
+              <rect x="422" y="24" width="126" height="52" rx="8" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1.2"/>
+              <text x="436" y="47" fill="#18181B" font-size="12" font-weight="600" data-svg-i18n="h_o1">飞书 / 企微 / Bark</text>
+              <text x="436" y="64" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="9.5">cards · reply tree</text>
+
+              <rect x="422" y="100" width="126" height="52" rx="8" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="1.2"/>
+              <text x="436" y="123" fill="#18181B" font-size="12" font-weight="600" data-svg-i18n="h_o2">Webhook / Stream</text>
+              <text x="436" y="140" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="9.5">NAT reverse WS</text>
+
+              <rect x="422" y="176" width="126" height="52" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+              <text x="436" y="199" fill="#1D4ED8" font-size="12" font-weight="600">OpenCode / Codex</text>
+              <text x="436" y="216" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="9.5">non-user channel</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Six Core Ideas (layerfs.ai style: assertion + interactive/visual micro-diagram + crisp 2 lines) -->
+    <section id="ideas" class="border-t border-zinc-200/80 bg-white py-16 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="mb-10 max-w-2xl">
+          <div class="font-mono text-xs font-semibold uppercase tracking-wider text-blue-600" data-i18n="ideas_kicker">WHY NOTIFS</div>
+          <h2 class="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl" data-i18n="ideas_title">六个设计，把任意节点连成网</h2>
+          <p class="mt-2 text-sm text-zinc-600" data-i18n="ideas_sub">不内置团队角色、工作流引擎或会话锁——全部靠极简的发布与订阅规则组合出来。</p>
+        </div>
+
+        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <!-- Idea 01 -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">01</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">Fire &amp; Forget</span>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i1_t">发完即走，不阻塞</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[11px]">
+                <div class="flex items-center justify-between text-zinc-500">
+                  <span>POST /api/messages</span>
+                  <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">202 Accepted</span>
+                </div>
+                <div class="mt-2 rounded bg-zinc-950 p-2 text-[10.5px] text-zinc-200">
+                  {"type":"job.done","content":{"ok":true}}
+                </div>
+                <div class="mt-2 flex items-center justify-between text-[10px] text-zinc-500">
+                  <span>HTTP · Unix Socket · MCP</span>
+                  <span class="text-zinc-900 font-semibold">SQLite WAL ✓</span>
+                </div>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i1_d">人、脚本、Agent 只需持 Token 发一条 <code>{ type, content }</code> 就结束当前轮次，不需要等下游执行完。</p>
+          </article>
+
+          <!-- Idea 02 (Interactive batching comparison!) -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">02</span>
+                <div class="flex rounded-md border border-zinc-200 bg-white p-0.5 text-[10px] font-medium">
+                  <button type="button" id="batchOffBtn" class="rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900" data-i18n="i2_off">直推</button>
+                  <button type="button" id="batchOnBtn" class="rounded bg-blue-600 px-1.5 py-0.5 text-white" data-i18n="i2_on">攒批 5s</button>
+                </div>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i2_t">把 50 条告警攒成 1 次唤醒</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3">
+                <div class="flex items-center justify-between text-[11px] text-zinc-500">
+                  <span data-i18n="i2_in">50 条并发日志</span>
+                  <span id="batchWakeLabel" class="font-mono font-bold text-blue-600">1 次 Agent 唤醒</span>
+                </div>
+                <div class="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-100">
+                  <div id="batchBar" class="h-full w-[4%] rounded-full bg-blue-600 transition-all duration-300"></div>
+                </div>
+                <div class="mt-2.5 flex items-center justify-between font-mono text-[10px] text-zinc-500">
+                  <span>max_wait_ms: 5000</span>
+                  <span id="batchSaveText" class="font-semibold text-emerald-700">-98% Token</span>
+                </div>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i2_d">每个目标独立配置攒批窗口与最小发送间隔。多条消息合并成一次上下文注入，避免高频事件把 Agent 唤醒到破产。</p>
+          </article>
+
+          <!-- Idea 03 -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">03</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">all[] rules</span>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i3_t">按字段条件决定下一步</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+                <div class="flex items-center justify-between rounded bg-blue-50 px-2 py-1.5 text-blue-800">
+                  <span>approved == false</span>
+                  <span>→ Coder</span>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between rounded bg-emerald-50 px-2 py-1.5 text-emerald-800">
+                  <span>approved == true</span>
+                  <span>→ Feishu ✓</span>
+                </div>
+                <div class="mt-2 text-[10px] text-zinc-400">
+                  ops: eq · ne · gt · lt · prefix · contains · has
+                </div>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i3_d">订阅支持直接读取 JSON 里的任意深层字段。Coder 和 Reviewer 可以零代码互相打回重写，直到审核通过才通知你。</p>
+          </article>
+
+          <!-- Idea 04 -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">04</span>
+                <span class="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">Held / Resume</span>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i4_t">白天挂起积压，夜间批量跑完</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+                <div class="flex items-center justify-between border-b border-zinc-100 pb-1.5">
+                  <span class="text-zinc-500">paused: true</span>
+                  <span class="text-amber-700 font-semibold">queued: 24</span>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-zinc-700">
+                  <span>$ notifs endpoint resume</span>
+                  <span class="text-emerald-600 font-semibold">flushed →</span>
+                </div>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i4_d">把重型任务目标设为暂停，白天所有事件安全存在 SQLite 里不触发模型；半夜一行命令恢复，一口气批量干完早起收日报。</p>
+          </article>
+
+          <!-- Idea 05 -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">05</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">NAT Bridge</span>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i5_t">不需要公网 IP，飞书直连内网</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2.5 py-3">
+                <svg viewBox="0 0 320 68" class="w-full h-auto" role="img" aria-label="NAT Bridge diagram">
+                  <defs>
+                    <marker id="natArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                      <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#71717A"/>
+                    </marker>
+                    <marker id="natArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                      <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#2563EB"/>
+                    </marker>
+                  </defs>
+                  <rect x="4" y="10" width="76" height="30" rx="6" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1.2"/>
+                  <text x="42" y="29.5" text-anchor="middle" fill="#18181B" font-size="12" font-weight="600">飞书</text>
+                  <line x1="82" y1="25" x2="118" y2="25" stroke="#71717A" stroke-width="1.5" marker-end="url(#natArr)"/>
+                  <rect x="122" y="10" width="64" height="30" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+                  <text x="154" y="29.5" text-anchor="middle" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">Hub</text>
+                  <line x1="230" y1="25" x2="190" y2="25" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="3.5 2.5" marker-end="url(#natArrBlue)"/>
+                  <text x="210" y="17" text-anchor="middle" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">wss</text>
+                  <rect x="234" y="10" width="82" height="30" rx="6" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1.2"/>
+                  <text x="275" y="29.5" text-anchor="middle" fill="#18181B" font-size="12" font-weight="600">内网 Mac</text>
+                  <text x="160" y="59" text-anchor="middle" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="10">session_mode: thread</text>
+                </svg>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i5_d">飞书入站走长连接，内网机器运行 <code>notifs bridge</code> 反向连回中心。你在外用手机飞书回复，家里电脑上的 OpenCode / Codex 自动接手。</p>
+          </article>
+
+          <!-- Idea 06 -->
+          <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-blue-600">06</span>
+                <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">MCP --manager</span>
+              </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i6_t">Agent 自己改连线，干完再拆</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+                <div class="text-blue-700">mcp.set_subscription({</div>
+                <div class="pl-3 text-zinc-600">source: "planner", endpoint: "worker-2"</div>
+                <div class="text-blue-700">})</div>
+                <div class="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
+                  <span>export_topology · apply --dry-run</span>
+                  <span class="text-emerald-600">live ✓</span>
+                </div>
+              </div>
+            </div>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i6_d">给主 Agent 赋予管理权限后，它能在运行时通过 MCP 工具临时拉起子 Agent、接好订阅链路、干完再拆线，无需重启中心。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Centerpiece: TRY IT LIVE Interactive Topology Simulator -->
+    <section id="simulator" class="border-t border-zinc-200/80 py-16 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <div class="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-blue-600">
+              <span class="h-2 w-2 rounded-full bg-blue-600 animate-pulse"></span>
+              <span>TRY IT LIVE</span>
+            </div>
+            <h2 class="mt-1.5 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl" data-i18n="sim_title">交互式拓扑模拟器</h2>
+            <p class="mt-1.5 text-sm text-zinc-600" data-i18n="sim_sub">切换 6 种真实可落地的协作拓扑，实时观察消息路由、攒批、挂起放行与动态改线，并直接导出蓝图 JSON。</p>
+          </div>
+
+          <!-- Transport Controls -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="simPlayBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 transition-colors">
+              <span id="simPlayIcon">⏸</span>
+              <span id="simPlayText" data-i18n="sim_pause">暂停</span>
+            </button>
+            <button id="simStepBtn" type="button" class="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 transition-colors" data-i18n="sim_step">单步</button>
+            <button id="simInjectBtn" type="button" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors" data-i18n="sim_inject">+ 发送测试消息</button>
+            <button id="simResetBtn" type="button" class="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-colors" data-i18n="sim_reset">重置</button>
+            <div class="flex rounded-lg border border-zinc-200 bg-white p-0.5 font-mono text-[11px]">
+              <button type="button" data-speed="1" class="speed-btn rounded bg-zinc-900 px-2 py-1 text-white">1×</button>
+              <button type="button" data-speed="2" class="speed-btn rounded px-2 py-1 text-zinc-600 hover:text-zinc-900">2×</button>
+              <button type="button" data-speed="4" class="speed-btn rounded px-2 py-1 text-zinc-600 hover:text-zinc-900">4×</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Topology Selector Pills -->
+        <div id="topoTabs" class="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"></div>
+
+        <!-- Simulator Main Workspace -->
+        <div class="grid gap-5 lg:grid-cols-12">
+          <!-- Left: Interactive Graph Canvas + Live Metrics -->
+          <div class="flex flex-col gap-4 lg:col-span-7">
+            <div class="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-2.5">
+                <div>
+                  <span id="simActiveTitle" class="text-sm font-bold text-zinc-900">01 飞书对话本地 Agent</span>
+                  <p id="simActiveDesc" class="text-xs text-zinc-500 mt-0.5"></p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button id="simHoldToggleBtn" type="button" class="hidden rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100">
+                    paused: true (点击 Resume)
+                  </button>
+                  <span id="simTickBadge" class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600">tick #0</span>
+                </div>
+              </div>
+
+              <!-- Dynamic SVG Topology Stage -->
+              <div class="relative rounded-xl border border-zinc-100 bg-[#FAFAF9] p-2">
+                <svg id="simSvg" viewBox="0 0 640 310" class="w-full h-auto" role="img" aria-label="Interactive topology canvas"></svg>
+              </div>
+
+              <!-- Selected Node Inspector Bar -->
+              <div id="nodeInspector" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
+                <span class="text-zinc-600" id="nodeInspectorText">点击画布上的任意节点查看它的 Identity / Endpoint 配置。</span>
+                <span id="nodeInspectorBadge" class="font-mono text-[11px] font-medium text-blue-600"></span>
+              </div>
+            </div>
+
+            <!-- Live Stats Strip -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div class="rounded-xl border border-zinc-200 bg-white p-3">
+                <div class="text-[11px] text-zinc-500" data-i18n="stat_pub">已发布消息</div>
+                <div id="statPublished" class="mt-1 font-mono text-xl font-bold text-zinc-900">0</div>
+              </div>
+              <div class="rounded-xl border border-zinc-200 bg-white p-3">
+                <div class="text-[11px] text-zinc-500" data-i18n="stat_wake">Agent 唤醒次数</div>
+                <div id="statWakeups" class="mt-1 font-mono text-xl font-bold text-blue-600">0</div>
+              </div>
+              <div class="rounded-xl border border-zinc-200 bg-white p-3">
+                <div class="text-[11px] text-zinc-500" data-i18n="stat_queued">队列积压 / 攒批</div>
+                <div id="statQueued" class="mt-1 font-mono text-xl font-bold text-amber-600">0</div>
+              </div>
+              <div class="rounded-xl border border-zinc-200 bg-white p-3">
+                <div class="text-[11px] text-zinc-500" data-i18n="stat_subs">活跃订阅规则</div>
+                <div id="statSubs" class="mt-1 font-mono text-xl font-bold text-emerald-600">2</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Event Log / Blueprint JSON Inspector -->
+          <div class="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-sm lg:col-span-5 overflow-hidden">
+            <div class="flex items-center justify-between border-b border-zinc-200 bg-zinc-50/70 px-3 py-2">
+              <div class="flex gap-1">
+                <button type="button" id="tabLogBtn" class="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-white" data-i18n="tab_log">实时消息流</button>
+                <button type="button" id="tabJsonBtn" class="rounded-md px-2.5 py-1 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="tab_json">蓝图配置 JSON</button>
+              </div>
+              <button type="button" id="copyBlueprintBtn" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy_bp">复制蓝图</button>
+            </div>
+
+            <!-- Panel: Live Log -->
+            <div id="panelLog" class="h-[400px] overflow-y-auto p-3 space-y-2 scrollbar-thin font-mono text-[11px]"></div>
+
+            <!-- Panel: Blueprint JSON -->
+            <div id="panelJson" class="hidden h-[400px] overflow-y-auto bg-zinc-950 p-3.5 scrollbar-thin">
+              <pre id="blueprintPre" class="font-mono text-[11px] leading-relaxed text-zinc-200 whitespace-pre-wrap"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Matrix -->
+    <section id="compare" class="border-t border-zinc-200/80 bg-white py-16 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <div class="font-mono text-xs font-semibold uppercase tracking-wider text-blue-600">POSITIONING</div>
+            <h2 class="mt-1.5 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl" data-i18n="cmp_title">它不是什么？和同类工具的区别</h2>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            <button type="button" data-cmp="all" class="cmp-filter rounded-lg bg-zinc-900 px-3 py-1.5 font-medium text-white" data-i18n="cmp_all">全部对比</button>
+            <button type="button" data-cmp="agent" class="cmp-filter rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-medium text-zinc-600 hover:text-zinc-900" data-i18n="cmp_agent">看 Agent 能力</button>
+            <button type="button" data-cmp="ops" class="cmp-filter rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-medium text-zinc-600 hover:text-zinc-900" data-i18n="cmp_ops">看部署与路由</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-zinc-200">
+          <table class="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead>
+              <tr class="border-b border-zinc-200 bg-zinc-50 text-zinc-700">
+                <th class="px-4 py-3 font-semibold" data-i18n="th_dim">能力维度</th>
+                <th class="px-4 py-3 font-bold text-blue-700 bg-blue-50/60">notifs</th>
+                <th class="px-4 py-3 font-semibold">ntfy / Apprise</th>
+                <th class="px-4 py-3 font-semibold">Novu</th>
+                <th class="px-4 py-3 font-semibold">NATS / Kafka</th>
+                <th class="px-4 py-3 font-semibold">LangGraph / CrewAI</th>
+              </tr>
+            </thead>
+            <tbody id="cmpBody" class="divide-y divide-zinc-200 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart & Integration Matrix -->
+    <section id="quickstart" class="border-t border-zinc-200/80 py-16 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="mb-8">
+          <div class="font-mono text-xs font-semibold uppercase tracking-wider text-blue-600">QUICKSTART</div>
+          <h2 class="mt-1.5 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl" data-i18n="qs_title">四步跑通，或直接接入你的宿主</h2>
+        </div>
+
+        <div class="rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2.5">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-qtab="cli" class="qtab-btn rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white" data-i18n="qt_cli">CLI 30 秒连线</button>
+              <button type="button" data-qtab="mcp" class="qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="qt_mcp">OpenCode MCP 配置</button>
+              <button type="button" data-qtab="feishu" class="qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="qt_feishu">飞书长连接入站</button>
+              <button type="button" data-qtab="bridge" class="qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="qt_bridge">内网 NAT 穿透 Bridge</button>
+            </div>
+            <button id="copyQsBtn" type="button" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy">复制</button>
+          </div>
+          <pre id="qsCodePre" class="overflow-x-auto bg-zinc-950 p-5 font-mono text-xs leading-relaxed text-zinc-100"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-zinc-200 bg-white py-8">
+    <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-zinc-500 sm:flex-row sm:px-6">
+      <div class="flex items-center gap-2 font-mono">
+        <span class="font-bold text-zinc-900">notifs</span>
+        <span>·</span>
+        <span>MIT License</span>
+        <span>·</span>
+        <span>TypeScript + SQLite WAL</span>
+      </div>
+      <div class="flex flex-wrap gap-5 font-medium">
+        <a href="https://github.com/Rottenwooood/notifs" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-900">GitHub</a>
+        <a href="https://github.com/Rottenwooood/notifs/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-900">configuration.md</a>
+        <a href="https://github.com/Rottenwooood/notifs/blob/main/docs/mcp.md" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-900">mcp.md</a>
+        <a href="https://github.com/Rottenwooood/notifs/blob/main/docs/boundaries.md" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-900">boundaries.md</a>
+      </div>
+    </div>
+  </footer>
+
+<script>
+(function() {
+  const I18N = {
+    zh: {
+      nav_ideas: "核心机制",
+      nav_sim: "实时模拟器",
+      nav_compare: "对比选型",
+      nav_start: "快速开始",
+      hero_title: "发完即走的消息。<br>无限组合的拓扑。",
+      hero_sub: "别再为每个脚本、Agent 和聊天软件写胶水代码。<code>notifs</code> 把<strong>人（飞书 / 企微 / Bark）</strong>、<strong>脚本</strong>和 <strong>AI Agent（OpenCode / Codex）</strong>拉平为同一种节点，用「身份 + 目标 + 订阅」自由连线。",
+      hero_cta_sim: "体验实时拓扑模拟器",
+      hero_cta_start: "30 秒跑通",
+      hero_diag_tag: "单向发信 · 异步路由",
+      btn_copy: "复制",
+      ideas_kicker: "WHY NOTIFS",
+      ideas_title: "六个设计，把任意节点连成网",
+      ideas_sub: "不内置团队角色、工作流引擎或会话锁——全部靠极简的发布与订阅规则组合出来。",
+      i1_t: "发完即走，不阻塞",
+      i1_d: "人、脚本、Agent 只需持 Token 发一条 { type, content } 就结束当前轮次，不需要等下游执行完。",
+      i2_off: "直推",
+      i2_on: "攒批 5s",
+      i2_t: "把 50 条告警攒成 1 次唤醒",
+      i2_in: "50 条并发日志",
+      i2_d: "每个目标独立配置攒批窗口与最小发送间隔。多条消息合并成一次上下文注入，避免高频事件把 Agent 唤醒到破产。",
+      i3_t: "按字段条件决定下一步",
+      i3_d: "订阅支持直接读取 JSON 里的任意深层字段。Coder 和 Reviewer 可以零代码互相打回重写，直到审核通过才通知你。",
+      i4_t: "白天挂起积压，夜间批量跑完",
+      i4_d: "把重型任务目标设为暂停，白天所有事件安全存在 SQLite 里不触发模型；半夜一行命令恢复，一口气批量干完早起收日报。",
+      i5_t: "不需要公网 IP，飞书直连内网",
+      i5_d: "飞书入站走长连接，内网机器运行 notifs bridge 反向连回中心。你在外用手机飞书回复，家里电脑上的 OpenCode / Codex 自动接手。",
+      i6_t: "Agent 自己改连线，干完再拆",
+      i6_d: "给主 Agent 赋予管理权限后，它能在运行时通过 MCP 工具临时拉起子 Agent、接好订阅链路、干完再拆线，无需重启中心。",
+      sim_title: "交互式拓扑模拟器",
+      sim_sub: "切换 6 种真实可落地的协作拓扑，实时观察消息路由、攒批、挂起放行与动态改线，并直接导出蓝图 JSON。",
+      sim_pause: "暂停",
+      sim_play: "播放",
+      sim_step: "单步",
+      sim_inject: "+ 发送测试消息",
+      sim_reset: "重置",
+      stat_pub: "已发布消息",
+      stat_wake: "Agent 唤醒次数",
+      stat_queued: "队列积压 / 攒批",
+      stat_subs: "活跃订阅规则",
+      tab_log: "实时消息流",
+      tab_json: "蓝图配置 JSON",
+      btn_copy_bp: "复制蓝图",
+      cmp_title: "它不是什么？和同类工具的区别",
+      cmp_all: "全部对比",
+      cmp_agent: "看 Agent 能力",
+      cmp_ops: "看部署与路由",
+      th_dim: "能力维度",
+      qs_title: "四步跑通，或直接接入你的宿主",
+      qt_cli: "CLI 30 秒连线",
+      qt_mcp: "OpenCode MCP 配置",
+      qt_feishu: "飞书长连接入站",
+      qt_bridge: "内网 NAT 穿透 Bridge",
+      svg: {
+        h_p1: "人 / 飞书", h_p2: "脚本 / CI", h_s1: "Token & 落盘", h_s2: "订阅规则匹配",
+        h_s3: "攒批 & 调度", h_ctrl: "MCP 动态改写拓扑", h_o1: "飞书 / 企微 / Bark", h_o2: "Webhook / Stream"
+      }
+    },
+    en: {
+      nav_ideas: "Core Ideas",
+      nav_sim: "Live Simulator",
+      nav_compare: "Comparison",
+      nav_start: "Quickstart",
+      hero_title: "Fire-and-Forget Messages.<br>Endless Topologies.",
+      hero_sub: "Stop writing one-off glue code between scripts, AI agents, and chat apps. <code>notifs</code> treats <strong>humans (Feishu / WeCom / Bark)</strong>, <strong>scripts</strong>, and <strong>AI agents (OpenCode / Codex)</strong> as equal peers wired by Identity + Endpoint + Subscription.",
+      hero_cta_sim: "Try Live Topology Simulator",
+      hero_cta_start: "30s Quickstart",
+      hero_diag_tag: "One-Way · Async Bus",
+      btn_copy: "Copy",
+      ideas_kicker: "WHY NOTIFS",
+      ideas_title: "Six primitives to wire any collaboration graph",
+      ideas_sub: "No hardcoded team roles, workflow engine, or session locks—just simple publish and subscribe rules.",
+      i1_t: "Publish once, never block",
+      i1_d: "Humans, scripts, and agents all call send({ type, content }) and finish their turn immediately without waiting.",
+      i2_off: "Direct",
+      i2_on: "5s Batch",
+      i2_t: "Fold 50 noisy alerts into 1 wakeup",
+      i2_in: "50 concurrent logs",
+      i2_d: "Each target sets its own batch window and pacing interval. Burst events merge into a single context injection so agents don't burn tokens.",
+      i3_t: "Route by JSON field values",
+      i3_d: "Subscriptions inspect nested payload fields. Coder and Reviewer bounce revisions until approved == true, then notify you automatically.",
+      i4_t: "Hold by day, flush at night",
+      i4_d: "Pause heavy endpoints during work hours so events buffer safely in SQLite; run endpoint resume at night to process everything in one sweep.",
+      i5_t: "No public IP needed behind NAT",
+      i5_d: "Feishu uses long-connection inbound while home/office machines run notifs bridge over reverse WebSocket. Reply in Feishu to drive local OpenCode.",
+      i6_t: "Agents rewire subscriptions live",
+      i6_d: "Grant --manager to a coordinator agent so it can wire sub-agents via MCP set_subscription on demand, then tear down links when done.",
+      sim_title: "Interactive Topology Simulator",
+      sim_sub: "Switch across 6 real-world topologies to watch live message routing, batching, held/resume flushing, and runtime MCP rewiring.",
+      sim_pause: "Pause",
+      sim_play: "Play",
+      sim_step: "Step",
+      sim_inject: "+ Send Test Event",
+      sim_reset: "Reset",
+      stat_pub: "Messages Published",
+      stat_wake: "Agent Wakeups",
+      stat_queued: "Buffered / Held",
+      stat_subs: "Active Subscriptions",
+      tab_log: "Live Event Log",
+      tab_json: "Blueprint JSON",
+      btn_copy_bp: "Copy Blueprint",
+      cmp_title: "What notifs is NOT (and how it compares)",
+      cmp_all: "Show All",
+      cmp_agent: "Agent Features",
+      cmp_ops: "Deployment & Routing",
+      th_dim: "Capability",
+      qs_title: "Wire a loop in 4 commands, or plug into your host",
+      qt_cli: "30s CLI Loop",
+      qt_mcp: "OpenCode MCP Config",
+      qt_feishu: "Feishu Long-Connection",
+      qt_bridge: "NAT Reverse Bridge",
+      svg: {
+        h_p1: "Humans / Feishu", h_p2: "Scripts / CI", h_s1: "Auth & SQLite", h_s2: "Sub Router",
+        h_s3: "Batch & Pace", h_ctrl: "MCP Live Rewire", h_o1: "Feishu / WeCom / Bark", h_o2: "Webhook / Stream"
+      }
+    }
+  };
+
+  const HOST_CMDS = {
+    opencode: 'npm install -g notifs && notifs init && notifs start',
+    codex: 'NOTIFS_CODEX_BIN=/usr/local/bin/codex notifs start',
+    feishu: 'FEISHU_APP_ID=cli_xxx FEISHU_APP_SECRET=xxx NOTIFS_TOKEN=xxx notifs-feishu-inbound'
+  };
+
+  const QS_SNIPPETS = {
+    cli: `# 1. Create identities (+ a --manager identity for dynamic MCP orchestration)
+notifs identity add monitor
+notifs identity add ops-agent
+notifs identity add coordinator --manager
+
+# 2. Bind an OpenCode endpoint (batch 5s) + a local desktop alert endpoint
+notifs endpoint put --config '{"name":"agent/ops","owner":"ops-agent","max_wait_ms":5000,"delivery":{"kind":"opencode","config":{"url":"http://127.0.0.1:4096","session_mode":"batch"}}}'
+notifs endpoint put --config '{"name":"human/desktop","owner":"owner","delivery":{"kind":"local","config":{}}}'
+
+# 3. Wire nodes: wake ops-agent only when stats.failed > 0, forward reports to human
+notifs subscription put --config '{"name":"wake-ops","endpoint":"agent/ops","source":"owner","type":"metrics.*","all":[{"field":"stats.failed","op":"gt","value":0}]}'
+notifs subscription put --config '{"name":"ops-report","endpoint":"human/desktop","source":"ops-agent","type":"report.*"}'
+
+# 4. Publish one-way
+notifs message send --type metrics.build --content '{"repo":"notifs","stats":{"failed":2}}'`,
+    mcp: `{
+  "mcp": {
+    "notifs": {
+      "type": "local",
+      "command": ["notifs", "mcp"],
+      "environment": {
+        "NOTIFS_BASE_URL": "http://127.0.0.1:7710",
+        "NOTIFS_TOKEN": "{file:/run/secrets/agent-notifs-token}"
+      }
+    }
+  }
+}`,
+    feishu: `FEISHU_APP_ID=cli_your_app_id \\
+FEISHU_APP_SECRET=your_app_secret \\
+FEISHU_REPLY_ENDPOINT=human/feishu-reply \\
+NOTIFS_REPLY_SECRET=at-least-32-bytes-random-secret-key \\
+NOTIFS_BASE_URL=http://127.0.0.1:7710 \\
+NOTIFS_TOKEN=your_feishu_inbound_token \\
+notifs-feishu-inbound`,
+    bridge: `NOTIFS_TOKEN=your_home_lab_token \\
+notifs bridge \\
+  --server wss://hub.example.com/api/streams \\
+  --endpoint nat/home-lab-stream \\
+  --delivery '{"kind":"opencode","config":{"url":"http://127.0.0.1:4096","session_mode":"thread"}}'`
+  };
+
+  const CMP_ROWS = [
+    { cat: "ops", dim_zh: "核心定位", dim_en: "Core Role",
+      n_zh: "人 / 脚本 / Agent 异步通信总线", n_en: "Async pub-sub bus for humans, scripts & agents",
+      a_zh: "单向推送转发给人类", a_en: "One-way push alerts to humans",
+      v_zh: "产品与 Agent 全渠道通知平台", v_en: "Multi-channel product & agent notification platform",
+      m_zh: "高性能分布式消息队列", m_en: "Distributed high-throughput message broker",
+      l_zh: "代码内多 Agent 状态机编排", l_en: "In-code multi-agent workflow engine" },
+    { cat: "agent", dim_zh: "AI Agent 原生接入", dim_en: "AI Agent Integration",
+      n_zh: "MCP + 非用户通道攒批注入 + 5 种会话分流", n_en: "MCP + non-user channel batching + 5 session modes",
+      a_zh: "无（需自写胶水脚本）", a_en: "None",
+      v_zh: "提供 ACI 对话模型（Slack/Teams/TG）", v_en: "ACI conversation model (Slack/Teams/TG)",
+      m_zh: "无（需自建路由与会话映射）", m_en: "None",
+      l_zh: "核心能力，但强绑定框架执行循环", l_en: "Core feature, tightly coupled to runtime loop" },
+    { cat: "agent", dim_zh: "运行时动态改拓扑", dim_en: "Runtime Topology Mutation",
+      n_zh: "支持（--manager 调 MCP 实时改订阅）", n_en: "Yes (via --manager MCP tools)",
+      a_zh: "静态配置", a_en: "Static config",
+      v_zh: "通过控制台或 API 配置工作流", v_en: "Dashboard / API workflows",
+      m_zh: "支持动态 Topic", m_en: "Dynamic topics",
+      l_zh: "需在代码图定义内分支", l_en: "In-code graph edges" },
+    { cat: "ops", dim_zh: "内网 NAT 穿透与飞书", dim_en: "NAT Bridge & Feishu",
+      n_zh: "内置飞书长连接 + 反向 WebSocket bridge", n_en: "Built-in Feishu long-conn + reverse WS bridge",
+      a_zh: "支持飞书 Webhook 出站", a_en: "Outbound webhooks only",
+      v_zh: "侧重海外 IM（Slack/WhatsApp）", v_en: "Slack / WhatsApp / Email / SMS",
+      m_zh: "需自建网关与 IM 适配器", m_en: "DIY adapters",
+      l_zh: "需外部服务接入", l_en: "External integration needed" },
+    { cat: "ops", dim_zh: "部署体量", dim_en: "Deployment Footprint",
+      n_zh: "极轻（Node.js + 单机 SQLite WAL）", n_en: "Tiny (Node.js + single SQLite WAL)",
+      a_zh: "极轻（CLI / 单容器）", a_en: "Tiny (CLI / single binary)",
+      v_zh: "较重（Dashboard + DB 服务栈）", v_en: "Heavy (Dashboard + DB stack)",
+      m_zh: "单二进制或集群", m_en: "Binary or cluster",
+      l_zh: "嵌入 Python / TS 应用进程", l_en: "Embedded library" }
+  ];
+
+  // 6 Topologies for the Interactive Simulator
+  const TOPOLOGIES = [
+    {
+      id: "feishu",
+      num: "01",
+      title_zh: "飞书对话本地 Agent", title_en: "Feishu to Local Agent",
+      desc_zh: "飞书长连接入站 → Hub 路由 → 反向 WebSocket 穿透 NAT 送达家里 OpenCode，回复带签名句柄原路返回。",
+      desc_en: "Feishu long-connection inbound → Hub → reverse WebSocket behind NAT to local OpenCode, returning via signed reply handle.",
+      nodes: [
+        { id: "feishu", x: 90, y: 155, w: 108, h: 48, label_zh: "飞书群/私聊", label_en: "Feishu Chat", role: "Human / IM", endpoint: "human/feishu-reply" },
+        { id: "hub", x: 270, y: 155, w: 112, h: 56, label_zh: "notifs Hub", label_en: "notifs Hub", role: "SQLite WAL", hi: true },
+        { id: "bridge", x: 430, y: 155, w: 100, h: 46, label_zh: "NAT Bridge", label_en: "NAT Bridge", role: "wss stream" },
+        { id: "opencode", x: 565, y: 155, w: 110, h: 48, label_zh: "OpenCode", label_en: "OpenCode", role: "thread mode", endpoint: "agent/opencode-thread" }
+      ],
+      edges: [
+        { id: "e1", from: "feishu", to: "hub", label: "human.message", curve: -26 },
+        { id: "e2", from: "hub", to: "bridge", label: "wss push", curve: -26 },
+        { id: "e3", from: "bridge", to: "opencode", label: "steer", curve: -26 },
+        { id: "e4", from: "opencode", to: "hub", label: "reply.*", curve: 44, accent: true },
+        { id: "e5", from: "hub", to: "feishu", label: "reply_handle", curve: 34, accent: true }
+      ],
+      steps: [
+        { edge: "e1", type: "human.message", src: "feishu-in", dst: "hub", wake: 0, msg: '{"text":"修一下 CI 报错","reply":{"thread_key":"omt_9a"}}' },
+        { edge: "e2", type: "batch.dispatch", src: "hub", dst: "nat/bridge", wake: 0, msg: '{"endpoint":"agent/opencode-thread","messages":1}' },
+        { edge: "e3", type: "host.steer", src: "nat/bridge", dst: "opencode", wake: 1, msg: 'Resuming thread session ses_9a...' },
+        { edge: "e4", type: "reply.done", src: "coding-agent", dst: "hub", wake: 0, msg: '{"text":"已修复并推到 main","reply":{...}}' },
+        { edge: "e5", type: "feishu.card", src: "hub", dst: "human/feishu-reply", wake: 0, msg: 'Replied to original Feishu thread omt_9a' }
+      ],
+      blueprint: {
+        version: 1,
+        vars: ["OPENCODE_URL", "FEISHU_CHAT_ID"],
+        identities: [
+          { name: "feishu-in", manager: false },
+          { name: "coding-agent", manager: false },
+          { name: "human-feishu", manager: false }
+        ],
+        endpoints: [
+          { name: "agent/opencode-thread", owner: "coding-agent", delivery: { kind: "opencode", config: { url: "${OPENCODE_URL}", session_mode: "thread", delivery: "steer", user_prompt: true } } },
+          { name: "human/feishu-reply", owner: "human-feishu", delivery: { kind: "feishu-app", config: { receiveId: "${FEISHU_CHAT_ID}", receiveIdType: "chat_id", msgType: "card", replyPolicy: "dynamic" } } }
+        ],
+        subscriptions: [
+          { name: "feishu-to-agent", endpoint: "agent/opencode-thread", source: "feishu-in", type: "human.message" },
+          { name: "agent-to-feishu", endpoint: "human/feishu-reply", source: "coding-agent", type: "reply.*" }
+        ]
+      }
+    },
+    {
+      id: "review",
+      num: "02",
+      title_zh: "红蓝审查自动停环", title_en: "Zero-Code Review Loop",
+      desc_zh: "Coder 交代码给 Reviewer；approved=false 自动回流重写，approved=true 自动停环通知人类。",
+      desc_en: "Coder submits to Reviewer; approved=false loops back for fixes, approved=true stops the loop and alerts human.",
+      nodes: [
+        { id: "owner", x: 80, y: 155, w: 92, h: 46, label_zh: "任务派发", label_en: "Owner", role: "CLI / HTTP" },
+        { id: "coder", x: 235, y: 155, w: 108, h: 48, label_zh: "Coder", label_en: "Coder", role: "key: task_id", endpoint: "loop/coder" },
+        { id: "reviewer", x: 405, y: 155, w: 112, h: 48, label_zh: "Reviewer", label_en: "Reviewer", role: "key: task_id", hi: true, endpoint: "loop/reviewer" },
+        { id: "human", x: 560, y: 155, w: 100, h: 48, label_zh: "飞书通知", label_en: "Feishu", role: "approved=true", endpoint: "loop/human" }
+      ],
+      edges: [
+        { id: "e1", from: "owner", to: "coder", label: "task.code", curve: 0 },
+        { id: "e2", from: "coder", to: "reviewer", label: "code.submitted", curve: -20 },
+        { id: "e3", from: "reviewer", to: "coder", label: "approved: false", curve: 42, accent: true, dashed: true },
+        { id: "e4", from: "reviewer", to: "human", label: "approved: true", curve: 0 }
+      ],
+      steps: [
+        { edge: "e1", type: "task.code", src: "owner", dst: "loop/coder", wake: 1, msg: '{"task_id":"pr-42","goal":"Add rate limiter"}' },
+        { edge: "e2", type: "code.submitted", src: "coder", dst: "loop/reviewer", wake: 1, msg: '{"task_id":"pr-42","diff":"+48 -12"}' },
+        { edge: "e3", type: "code.reviewed", src: "reviewer", dst: "loop/coder", wake: 1, msg: '{"task_id":"pr-42","approved":false,"note":"Missing unit test"}' },
+        { edge: "e2", type: "code.submitted", src: "coder", dst: "loop/reviewer", wake: 1, msg: '{"task_id":"pr-42","diff":"+74 -12 (tests added)"}' },
+        { edge: "e4", type: "code.reviewed", src: "reviewer", dst: "loop/human", wake: 0, msg: '{"task_id":"pr-42","approved":true} → Loop stopped!' }
+      ],
+      blueprint: {
+        version: 1,
+        vars: ["CODER_OPENCODE_URL", "REVIEWER_OPENCODE_URL", "FEISHU_WEBHOOK_URL"],
+        identities: [{ name: "coder" }, { name: "reviewer" }, { name: "human" }],
+        endpoints: [
+          { name: "loop/coder", owner: "coder", min_interval_ms: 5000, delivery: { kind: "opencode", config: { url: "${CODER_OPENCODE_URL}", session_mode: "key", session_key: "content.task_id" } } },
+          { name: "loop/reviewer", owner: "reviewer", min_interval_ms: 5000, delivery: { kind: "opencode", config: { url: "${REVIEWER_OPENCODE_URL}", session_mode: "key", session_key: "content.task_id" } } },
+          { name: "loop/human-approved", owner: "human", delivery: { kind: "feishu", config: { webhook: "${FEISHU_WEBHOOK_URL}" } } }
+        ],
+        subscriptions: [
+          { name: "dispatch-coder", endpoint: "loop/coder", source: "owner", type: "task.code" },
+          { name: "coder-to-reviewer", endpoint: "loop/reviewer", source: "coder", type: "code.submitted" },
+          { name: "reject-to-coder", endpoint: "loop/coder", source: "reviewer", type: "code.reviewed", all: [{ field: "approved", op: "eq", value: false }] },
+          { name: "approve-to-human", endpoint: "loop/human-approved", source: "reviewer", type: "code.reviewed", all: [{ field: "approved", op: "eq", value: true }] }
+        ]
+      }
+    },
+    {
+      id: "batch",
+      num: "03",
+      title_zh: "攒批 & 夜间队列", title_en: "Batch & Nightly Held",
+      desc_zh: "可点击右上角切换 paused 状态：挂起时消息安全积压在 SQLite，点 Resume 后一次批量喂给 Agent。",
+      desc_en: "Toggle paused state above: events buffer safely in SQLite while held, then flush in one batch on Resume.",
+      supportsHold: true,
+      nodes: [
+        { id: "mon", x: 95, y: 155, w: 108, h: 48, label_zh: "监控脚本 ×N", label_en: "Monitors ×N", role: "metrics.*" },
+        { id: "buf", x: 280, y: 155, w: 132, h: 56, label_zh: "SQLite 攒批/Held", label_en: "Batch / Held", role: "max_wait_ms", hi: true, endpoint: "ops/nightly-digest" },
+        { id: "ops", x: 455, y: 155, w: 106, h: 48, label_zh: "Ops Agent", label_en: "Ops Agent", role: "batch mode" },
+        { id: "im", x: 575, y: 155, w: 88, h: 46, label_zh: "日报", label_en: "Digest", role: "feishu" }
+      ],
+      edges: [
+        { id: "e1", from: "mon", to: "buf", label: "failed > 0", curve: 0 },
+        { id: "e2", from: "buf", to: "ops", label: "1 batch", curve: 0, accent: true },
+        { id: "e3", from: "ops", to: "im", label: "report.*", curve: 0 }
+      ],
+      steps: [
+        { edge: "e1", type: "audit.event", src: "monitor", dst: "ops/nightly-digest", wake: 0, msg: '{"node":"web-1","stats":{"failed":1}}' },
+        { edge: "e1", type: "audit.event", src: "monitor", dst: "ops/nightly-digest", wake: 0, msg: '{"node":"db-2","stats":{"failed":3}}' },
+        { edge: "e1", type: "audit.event", src: "monitor", dst: "ops/nightly-digest", wake: 0, msg: '{"node":"cache-1","stats":{"failed":2}}' },
+        { edge: "e2", type: "batch.flush", src: "hub", dst: "ops-agent", wake: 1, requiresUnpaused: true, msg: 'Flushed 3 events in 1 context injection!' },
+        { edge: "e3", type: "report.daily", src: "ops-agent", dst: "ops/feishu-report", wake: 0, requiresUnpaused: true, msg: 'Sent nightly summary card to Feishu.' }
+      ],
+      blueprint: {
+        version: 1,
+        vars: ["OPENCODE_URL", "FEISHU_WEBHOOK_URL"],
+        identities: [{ name: "monitor" }, { name: "ops-agent" }, { name: "oncall" }],
+        endpoints: [
+          { name: "ops/nightly-digest", owner: "ops-agent", paused: true, max_wait_ms: 10000, max_messages: 100, delivery: { kind: "opencode", config: { url: "${OPENCODE_URL}", session_mode: "batch" } } },
+          { name: "ops/feishu-report", owner: "oncall", delivery: { kind: "feishu", config: { webhook: "${FEISHU_WEBHOOK_URL}" } } }
+        ],
+        subscriptions: [
+          { name: "ops-collect", endpoint: "ops/nightly-digest", source: "monitor", type: "audit.event", all: [{ field: "stats.failed", op: "gt", value: 0 }] },
+          { name: "ops-report-out", endpoint: "ops/feishu-report", source: "ops-agent", type: "report.*" }
+        ]
+      }
+    },
+    {
+      id: "shadow",
+      num: "04",
+      title_zh: "影子旁路审计", title_en: "Shadow Memory Tap",
+      desc_zh: "主链路正常对话；订阅规则把消息副本静默抄送给旁路 Agent，低频攒批做记忆提炼或风控审计。",
+      desc_en: "Primary conversation runs unimpeded while subscriptions mirror copies to a silent agent for memory or auditing.",
+      nodes: [
+        { id: "human", x: 110, y: 95, w: 104, h: 46, label_zh: "人", label_en: "Human", role: "human-in" },
+        { id: "hub", x: 320, y: 95, w: 104, h: 48, label_zh: "notifs", label_en: "notifs", role: "mirror sub", hi: true },
+        { id: "a1", x: 530, y: 95, w: 110, h: 46, label_zh: "主 Agent A1", label_en: "Primary A1", role: "chat mode" },
+        { id: "a2", x: 320, y: 235, w: 130, h: 48, label_zh: "影子旁路 A2", label_en: "Shadow A2", role: "60s batch", endpoint: "shadow/memory-tap" }
+      ],
+      edges: [
+        { id: "e1", from: "human", to: "hub", label: "human.message", curve: -14 },
+        { id: "e2", from: "hub", to: "a1", label: "steer", curve: -14 },
+        { id: "e3", from: "a1", to: "hub", label: "reply.*", curve: 18 },
+        { id: "e4", from: "hub", to: "a2", label: "mirror copy", curve: 0, accent: true, dashed: true }
+      ],
+      steps: [
+        { edge: "e1", type: "human.message", src: "human-in", dst: "hub", wake: 0, msg: '{"text":"把生产库迁移脚本跑一下"}' },
+        { edge: "e2", type: "host.steer", src: "hub", dst: "shadow/primary", wake: 1, msg: 'Primary A1 handling request...' },
+        { edge: "e4", type: "mirror.copy", src: "hub", dst: "shadow/memory-tap", wake: 0, msg: 'Buffered copy into A2 (60s window)...' },
+        { edge: "e3", type: "reply.done", src: "primary-agent", dst: "hub", wake: 0, msg: '{"text":"迁移计划已生成"}' },
+        { edge: "e4", type: "batch.flush", src: "hub", dst: "shadow/memory-tap", wake: 1, msg: 'Shadow A2 extracted 2 long-term facts.' }
+      ],
+      blueprint: {
+        version: 1,
+        vars: ["PRIMARY_OPENCODE_URL", "SHADOW_OPENCODE_URL"],
+        identities: [{ name: "human-in" }, { name: "primary-agent" }, { name: "shadow-auditor" }],
+        endpoints: [
+          { name: "shadow/primary", owner: "primary-agent", delivery: { kind: "opencode", config: { url: "${PRIMARY_OPENCODE_URL}", session_mode: "chat" } } },
+          { name: "shadow/memory-tap", owner: "shadow-auditor", max_wait_ms: 60000, min_interval_ms: 600000, delivery: { kind: "opencode", config: { url: "${SHADOW_OPENCODE_URL}", session_mode: "batch" } } }
+        ],
+        subscriptions: [
+          { name: "main-input", endpoint: "shadow/primary", source: "human-in", type: "human.message" },
+          { name: "tap-human", endpoint: "shadow/memory-tap", source: "human-in", type: "human.message" },
+          { name: "tap-agent", endpoint: "shadow/memory-tap", source: "primary-agent", type: "reply.*" }
+        ]
+      }
+    },
+    {
+      id: "race",
+      num: "05",
+      title_zh: "多 Agent 赛马", title_en: "Multi-Agent Race",
+      desc_zh: "一条提问同时扇出给 OpenCode 和 Codex 并发求解，全部汇入按 race_id 分流的裁判 Agent 择优。",
+      desc_en: "Fan out one prompt to OpenCode & Codex in parallel, then gather all proposals into a keyed Judge agent.",
+      nodes: [
+        { id: "ask", x: 85, y: 155, w: 96, h: 46, label_zh: "发起提问", label_en: "Prompt", role: "rfc.ask" },
+        { id: "a1", x: 280, y: 65, w: 112, h: 42, label_zh: "OpenCode A1", label_en: "OpenCode A1", role: "batch", hi: true },
+        { id: "a2", x: 280, y: 155, w: 112, h: 42, label_zh: "Codex A2", label_en: "Codex A2", role: "batch", hi: true },
+        { id: "a3", x: 280, y: 245, w: 112, h: 42, label_zh: "OpenCode A3", label_en: "OpenCode A3", role: "batch", hi: true },
+        { id: "judge", x: 475, y: 155, w: 102, h: 48, label_zh: "裁判 Agent", label_en: "Judge", role: "key: race_id" },
+        { id: "bark", x: 590, y: 155, w: 72, h: 44, label_zh: "Bark", label_en: "Bark", role: "verdict" }
+      ],
+      edges: [
+        { id: "e1", from: "ask", to: "a1", label: "", curve: -18 },
+        { id: "e2", from: "ask", to: "a2", label: "fan-out", curve: 0 },
+        { id: "e3", from: "ask", to: "a3", label: "", curve: 18 },
+        { id: "e4", from: "a1", to: "judge", label: "", curve: -18, accent: true },
+        { id: "e5", from: "a2", to: "judge", label: "proposal", curve: 0, accent: true },
+        { id: "e6", from: "a3", to: "judge", label: "", curve: 18, accent: true },
+        { id: "e7", from: "judge", to: "bark", label: "", curve: 0 }
+      ],
+      steps: [
+        { edge: "e2", type: "rfc.ask", src: "owner", dst: "race/*", wake: 3, msg: '{"race_id":"r-88","q":"Design cache eviction"}' },
+        { edge: "e4", type: "rfc.proposal", src: "racer-opencode", dst: "race/judge", wake: 0, msg: '{"race_id":"r-88","score_hint":"LRU-K"}' },
+        { edge: "e5", type: "rfc.proposal", src: "racer-codex", dst: "race/judge", wake: 0, msg: '{"race_id":"r-88","score_hint":"TinyLFU"}' },
+        { edge: "e6", type: "rfc.proposal", src: "racer-3", dst: "race/judge", wake: 1, msg: 'Judge collected 3 proposals for race_id=r-88' },
+        { edge: "e7", type: "rfc.verdict", src: "judge-agent", dst: "race/human-bark", wake: 0, msg: 'Pushed winning TinyLFU proposal to iOS Bark.' }
+      ],
+      blueprint: {
+        version: 1,
+        vars: ["OPENCODE_URL", "JUDGE_OPENCODE_URL", "CODEX_CWD", "BARK_KEY"],
+        identities: [{ name: "racer-opencode" }, { name: "racer-codex" }, { name: "judge-agent" }, { name: "human-mobile" }],
+        endpoints: [
+          { name: "race/opencode", owner: "racer-opencode", delivery: { kind: "opencode", config: { url: "${OPENCODE_URL}", session_mode: "batch" } } },
+          { name: "race/codex", owner: "racer-codex", delivery: { kind: "codex", config: { session_mode: "batch", cwd: "${CODEX_CWD}" } } },
+          { name: "race/judge", owner: "judge-agent", max_wait_ms: 30000, delivery: { kind: "opencode", config: { url: "${JUDGE_OPENCODE_URL}", session_mode: "key", session_key: "content.race_id", session_key_scope: "shared" } } },
+          { name: "race/human-bark", owner: "human-mobile", delivery: { kind: "bark", config: { key: "${BARK_KEY}" } } }
+        ],
+        subscriptions: [
+          { name: "fanout-oc", endpoint: "race/opencode", source: "owner", type: "rfc.ask" },
+          { name: "fanout-cx", endpoint: "race/codex", source: "owner", type: "rfc.ask" },
+          { name: "collect-oc", endpoint: "race/judge", source: "racer-opencode", type: "rfc.proposal" },
+          { name: "collect-cx", endpoint: "race/judge", source: "racer-codex", type: "rfc.proposal" },
+          { name: "verdict-bark", endpoint: "race/human-bark", source: "judge-agent", type: "rfc.verdict" }
+        ]
+      }
+    },
+    {
+      id: "mcp",
+      num: "06",
+      title_zh: "MCP 动态改图", title_en: "Dynamic MCP Wiring",
+      desc_zh: "持 --manager 凭据的主 Agent 在运行时调用 set_subscription，现场接通 A1 → A2 → A3 并在完成后拆线。",
+      desc_en: "A --manager coordinator calls MCP set_subscription at runtime to wire A1 → A2 → A3, then tears it down.",
+      dynamicEdges: true,
+      nodes: [
+        { id: "mgr", x: 320, y: 75, w: 138, h: 48, label_zh: "Manager Agent", label_en: "Manager Agent", role: "--manager", hi: true },
+        { id: "a1", x: 110, y: 225, w: 102, h: 46, label_zh: "子 Agent A1", label_en: "Sub A1", role: "worker-1" },
+        { id: "a2", x: 320, y: 225, w: 102, h: 46, label_zh: "子 Agent A2", label_en: "Sub A2", role: "worker-2" },
+        { id: "a3", x: 530, y: 225, w: 102, h: 46, label_zh: "子 Agent A3", label_en: "Sub A3", role: "worker-3" }
+      ],
+      edges: [
+        { id: "c1", from: "mgr", to: "a1", label: "MCP wire", curve: 0, accent: true, dashed: true },
+        { id: "c2", from: "mgr", to: "a2", label: "set_sub", curve: 0, accent: true, dashed: true },
+        { id: "d1", from: "a1", to: "a2", label: "step.1", curve: 0, dynamicPhase: 1 },
+        { id: "d2", from: "a2", to: "a3", label: "step.2", curve: 0, dynamicPhase: 2 }
+      ],
+      steps: [
+        { edge: "c1", type: "mcp.set_subscription", src: "coordinator", dst: "hub", wake: 0, msg: 'Created sub A1 → A2 for task #91', phase: 1 },
+        { edge: "d1", type: "subtask.1", src: "worker-1", dst: "worker-2", wake: 1, msg: 'A1 handed intermediate spec to A2', phase: 1 },
+        { edge: "c2", type: "mcp.set_subscription", src: "coordinator", dst: "hub", wake: 0, msg: 'Created sub A2 → A3 dynamically', phase: 2 },
+        { edge: "d2", type: "subtask.2", src: "worker-2", dst: "worker-3", wake: 1, msg: 'A2 handed build artifact to A3', phase: 2 },
+        { edge: "c1", type: "mcp.remove_subscription", src: "coordinator", dst: "hub", wake: 0, msg: 'Task #91 complete — tore down temporary edges', phase: 0 }
+      ],
+      blueprint: {
+        version: 1,
+        vars: [],
+        identities: [
+          { name: "coordinator", manager: true },
+          { name: "home-lab-node", manager: false }
+        ],
+        endpoints: [
+          { name: "nat/home-lab-stream", owner: "home-lab-node", max_wait_ms: 1000, max_messages: 16, delivery: { kind: "stream", config: {} } }
+        ],
+        subscriptions: [
+          { name: "nat-dispatch", endpoint: "nat/home-lab-stream", source: "coordinator", type: "remote.*" }
+        ]
+      }
+    }
+  ];
+
+  // App State
+  let lang = "zh";
+  let currentHost = "opencode";
+  let currentQTab = "cli";
+  let currentCmpFilter = "all";
+  let simTopoIdx = 0;
+  let simPlaying = true;
+  let simSpeed = 1;
+  let simStepIdx = 0;
+  let simTick = 0;
+  let simPausedEndpoint = true; // for topology 03
+  let simDynamicPhase = 2;      // for topology 06
+  let simStats = { published: 0, wakeups: 0, queued: 0 };
+  let simTimer = null;
+  let simTab = "log";
+  let simLogs = [];
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    const txt = document.getElementById("toastText");
+    txt.textContent = msg;
+    el.classList.remove("hidden");
+    el.classList.add("flex");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => {
+      el.classList.add("hidden");
+      el.classList.remove("flex");
+    }, 1800);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => fallbackCopy(text, label));
+    } else {
+      fallbackCopy(text, label);
+    }
+  }
+  function fallbackCopy(text, label) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); showToast(label); } catch (_) {}
+    document.body.removeChild(ta);
+  }
+
+  function applyLanguage() {
+    const dict = I18N[lang];
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (dict[k]) el.innerHTML = dict[k];
+    });
+    document.querySelectorAll("[data-svg-i18n]").forEach(el => {
+      const k = el.getAttribute("data-svg-i18n");
+      if (dict.svg[k]) el.textContent = dict.svg[k];
+    });
+
+    const zhBtn = document.getElementById("langZhBtn");
+    const enBtn = document.getElementById("langEnBtn");
+    if (lang === "zh") {
+      zhBtn.className = "rounded-full bg-zinc-900 px-2.5 py-1 text-white transition-colors";
+      enBtn.className = "rounded-full px-2.5 py-1 text-zinc-500 hover:text-zinc-900 transition-colors";
+    } else {
+      enBtn.className = "rounded-full bg-zinc-900 px-2.5 py-1 text-white transition-colors";
+      zhBtn.className = "rounded-full px-2.5 py-1 text-zinc-500 hover:text-zinc-900 transition-colors";
+    }
+
+    document.getElementById("simPlayText").textContent = simPlaying ? dict.sim_pause : dict.sim_play;
+    renderComparison();
+    renderTopoTabs();
+    renderSimMeta();
+    renderSimCanvas();
+  }
+
+  function renderComparison() {
+    const body = document.getElementById("cmpBody");
+    const rows = currentCmpFilter === "all" ? CMP_ROWS : CMP_ROWS.filter(r => r.cat === currentCmpFilter);
+    body.innerHTML = rows.map(r => {
+      const d = lang === "zh" ? r.dim_zh : r.dim_en;
+      const n = lang === "zh" ? r.n_zh : r.n_en;
+      const a = lang === "zh" ? r.a_zh : r.a_en;
+      const v = lang === "zh" ? r.v_zh : r.v_en;
+      const m = lang === "zh" ? r.m_zh : r.m_en;
+      const l = lang === "zh" ? r.l_zh : r.l_en;
+      return `<tr class="hover:bg-zinc-50/70">
+        <td class="px-4 py-3 font-medium text-zinc-900">${d}</td>
+        <td class="px-4 py-3 font-semibold text-blue-700 bg-blue-50/40">${n}</td>
+        <td class="px-4 py-3 text-zinc-600">${a}</td>
+        <td class="px-4 py-3 text-zinc-600">${v}</td>
+        <td class="px-4 py-3 text-zinc-600">${m}</td>
+        <td class="px-4 py-3 text-zinc-600">${l}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderTopoTabs() {
+    const container = document.getElementById("topoTabs");
+    container.innerHTML = TOPOLOGIES.map((t, idx) => {
+      const active = idx === simTopoIdx;
+      const title = lang === "zh" ? t.title_zh : t.title_en;
+      return `<button type="button" data-topo-idx="${idx}" class="topo-tab flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+        active ? "border-blue-300 bg-blue-50/80 shadow-xs" : "border-zinc-200 bg-white hover:border-zinc-300"
+      }">
+        <span class="font-mono text-[10px] font-bold ${active ? "text-blue-600" : "text-zinc-400"}">${t.num}</span>
+        <span class="mt-0.5 text-xs font-semibold ${active ? "text-zinc-900" : "text-zinc-700"} line-clamp-1">${title}</span>
+      </button>`;
+    }).join("");
+    container.querySelectorAll(".topo-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectTopology(Number(btn.getAttribute("data-topo-idx")));
+      });
+    });
+  }
+
+  function selectTopology(idx) {
+    simTopoIdx = idx;
+    simStepIdx = 0;
+    simTick = 0;
+    simStats = { published: 0, wakeups: 0, queued: 0 };
+    simPausedEndpoint = true;
+    simDynamicPhase = 1;
+    simLogs = [];
+    renderTopoTabs();
+    renderSimMeta();
+    renderBlueprint();
+    renderLogs();
+    renderStats();
+    renderSimCanvas(null);
+    advanceTick(false);
+  }
+
+  function renderSimMeta() {
+    const topo = TOPOLOGIES[simTopoIdx];
+    document.getElementById("simActiveTitle").textContent = `${topo.num} ${lang === "zh" ? topo.title_zh : topo.title_en}`;
+    document.getElementById("simActiveDesc").textContent = lang === "zh" ? topo.desc_zh : topo.desc_en;
+    document.getElementById("statSubs").textContent = topo.blueprint.subscriptions.length;
+
+    const holdBtn = document.getElementById("simHoldToggleBtn");
+    if (topo.supportsHold) {
+      holdBtn.classList.remove("hidden");
+      if (simPausedEndpoint) {
+        holdBtn.className = "rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100";
+        holdBtn.textContent = lang === "zh" ? "paused: true (点击 Resume 放行)" : "paused: true (Click to Resume)";
+      } else {
+        holdBtn.className = "rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100";
+        holdBtn.textContent = lang === "zh" ? "active (点击设为 Held 挂起)" : "active (Click to Hold)";
+      }
+    } else {
+      holdBtn.classList.add("hidden");
+    }
+  }
+
+  function renderBlueprint() {
+    const topo = TOPOLOGIES[simTopoIdx];
+    document.getElementById("blueprintPre").textContent = JSON.stringify(topo.blueprint, null, 2);
+  }
+
+  function renderStats() {
+    document.getElementById("statPublished").textContent = simStats.published;
+    document.getElementById("statWakeups").textContent = simStats.wakeups;
+    document.getElementById("statQueued").textContent = simStats.queued;
+    document.getElementById("simTickBadge").textContent = `tick #${simTick}`;
+  }
+
+  function renderLogs() {
+    const panel = document.getElementById("panelLog");
+    if (simLogs.length === 0) {
+      panel.innerHTML = `<div class="py-12 text-center text-zinc-400">${lang === "zh" ? "等待事件触发..." : "Waiting for events..."}</div>`;
+      return;
+    }
+    panel.innerHTML = simLogs.slice(0, 24).map(l => {
+      const badgeCls = l.held
+        ? "bg-amber-100 text-amber-800"
+        : l.wake
+        ? "bg-blue-100 text-blue-800"
+        : "bg-emerald-100 text-emerald-800";
+      const statusText = l.held ? "HELD" : l.wake ? "WAKE" : "ACK";
+      return `<div class="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-zinc-900">${l.type}</span>
+          <span class="rounded px-1.5 py-0.5 text-[9.5px] font-bold ${badgeCls}">${statusText}</span>
+        </div>
+        <div class="mt-1 text-[10px] text-zinc-500">${l.src} → ${l.dst}</div>
+        <div class="mt-1 rounded bg-white px-2 py-1 text-[10px] text-zinc-700 border border-zinc-100 break-all">${l.msg}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function anchorPoint(node, tx, ty, pad) {
+    const dx = tx - node.x;
+    const dy = ty - node.y;
+    if (dx === 0 && dy === 0) return { x: node.x, y: node.y };
+    const hw = node.w / 2 + pad;
+    const hh = node.h / 2 + pad;
+    const scale = Math.min(
+      dx !== 0 ? hw / Math.abs(dx) : Infinity,
+      dy !== 0 ? hh / Math.abs(dy) : Infinity
+    );
+    return { x: node.x + dx * scale, y: node.y + dy * scale };
+  }
+
+  function edgePath(n1, n2, curve) {
+    const cx = (n1.x + n2.x) / 2;
+    const cy = (n1.y + n2.y) / 2 + curve * 1.45;
+    const p1 = anchorPoint(n1, curve === 0 ? n2.x : cx, curve === 0 ? n2.y : cy, 3);
+    const p2 = anchorPoint(n2, curve === 0 ? n1.x : cx, curve === 0 ? n1.y : cy, 5);
+    const d = curve === 0
+      ? `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+      : `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    // Exact quadratic Bezier point at t=0.5: 0.25*P1 + 0.5*C + 0.25*P2
+    const mx = curve === 0 ? (p1.x + p2.x) / 2 : 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x;
+    const my = curve === 0 ? (p1.y + p2.y) / 2 : 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y;
+    // Offset label cleanly into open whitespace (never overlapping the line, no mask box needed)
+    const isVertical = Math.abs(n2.y - n1.y) > Math.abs(n2.x - n1.x) * 1.2;
+    let lx = mx;
+    let ly = my;
+    let anchor = "middle";
+    if (isVertical) {
+      lx = mx + 10;
+      ly = my + 3;
+      anchor = "start";
+    } else if (curve > 0) {
+      ly = my + 14;
+    } else {
+      ly = my - 10;
+    }
+    return { d, lx, ly, anchor };
+  }
+
+  function renderSimCanvas(activeStep) {
+    const svg = document.getElementById("simSvg");
+    const topo = TOPOLOGIES[simTopoIdx];
+    const nodeMap = Object.fromEntries(topo.nodes.map(n => [n.id, n]));
+
+    let html = `<defs>
+      <marker id="simArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#71717A"/>
+      </marker>
+      <marker id="simArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#2563EB"/>
+      </marker>
+    </defs>`;
+
+    // Edges (cleanly anchored to box borders, labels floated in open whitespace with zero opaque masks)
+    topo.edges.forEach(e => {
+      if (e.dynamicPhase && simDynamicPhase < e.dynamicPhase) return;
+      const n1 = nodeMap[e.from];
+      const n2 = nodeMap[e.to];
+      const { d, lx, ly, anchor } = edgePath(n1, n2, e.curve || 0);
+      const isAct = activeStep && activeStep.edge === e.id;
+      const stroke = isAct ? "#2563EB" : (e.accent ? "#93C5FD" : "#CBD5E1");
+      const sw = isAct ? 2.2 : 1.5;
+      const dash = e.dashed ? 'stroke-dasharray="4 3"' : "";
+      const marker = isAct || e.accent ? "url(#simArrBlue)" : "url(#simArr)";
+      html += `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" ${dash} marker-end="${marker}"/>`;
+      if (e.label) {
+        html += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="${isAct ? "#2563EB" : "#71717A"}" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="${isAct ? "700" : "500"}">${e.label}</text>`;
+      }
+      if (isAct) {
+        html += `<circle r="4.5" fill="#2563EB"><animateMotion dur="0.75s" repeatCount="1" fill="freeze" path="${d}"/></circle>`;
+      }
+    });
+
+    // Nodes
+    topo.nodes.forEach(n => {
+      const label = lang === "zh" ? n.label_zh : n.label_en;
+      const isHeldNode = topo.supportsHold && simPausedEndpoint && n.id === "buf";
+      const fill = isHeldNode ? "#FFFBEB" : (n.hi ? "#EFF6FF" : "#FFFFFF");
+      const stroke = isHeldNode ? "#F59E0B" : (n.hi ? "#93C5FD" : "#D4D4D8");
+      const textCol = isHeldNode ? "#92400E" : (n.hi ? "#1D4ED8" : "#18181B");
+      html += `<g class="sim-node cursor-pointer" data-node-id="${n.id}">
+        <rect x="${n.x - n.w / 2}" y="${n.y - n.h / 2}" width="${n.w}" height="${n.h}" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
+        <text x="${n.x}" y="${n.y - 2}" text-anchor="middle" fill="${textCol}" font-size="11.5" font-weight="700">${label}</text>
+        <text x="${n.x}" y="${n.y + 13}" text-anchor="middle" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="8.5">${n.role}</text>
+      </g>`;
+      if (isHeldNode && simStats.queued > 0) {
+        html += `<rect x="${n.x + n.w/2 - 22}" y="${n.y - n.h/2 - 9}" width="32" height="16" rx="8" fill="#D97706"/>`;
+        html += `<text x="${n.x + n.w/2 - 6}" y="${n.y - n.h/2 + 2}" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">${simStats.queued}</text>`;
+      }
+    });
+
+    svg.innerHTML = html;
+    svg.querySelectorAll(".sim-node").forEach(g => {
+      g.addEventListener("click", () => {
+        const nid = g.getAttribute("data-node-id");
+        const n = nodeMap[nid];
+        const label = lang === "zh" ? n.label_zh : n.label_en;
+        document.getElementById("nodeInspectorText").textContent = `${label} (${n.role})`;
+        document.getElementById("nodeInspectorBadge").textContent = n.endpoint ? `endpoint: ${n.endpoint}` : "peer identity";
+      });
+    });
+  }
+
+  function advanceTick(manualInject) {
+    const topo = TOPOLOGIES[simTopoIdx];
+    let step = topo.steps[simStepIdx % topo.steps.length];
+    if (manualInject) {
+      step = topo.steps[0];
+      simStepIdx = 1;
+    } else {
+      simStepIdx = (simStepIdx + 1) % topo.steps.length;
+    }
+    simTick += 1;
+    simStats.published += 1;
+
+    if (topo.dynamicEdges && typeof step.phase === "number") {
+      simDynamicPhase = step.phase;
+    }
+
+    let isHeld = false;
+    if (topo.supportsHold && simPausedEndpoint && step.requiresUnpaused) {
+      // Redirect to buffering step while held
+      isHeld = true;
+      simStats.queued += 1;
+      simLogs.unshift({
+        type: "audit.event (buffered)",
+        src: "monitor",
+        dst: "ops/nightly-digest",
+        msg: `Endpoint paused — stored safely in SQLite (queued: ${simStats.queued})`,
+        held: true,
+        wake: 0
+      });
+      renderSimCanvas(topo.steps[0]);
+    } else {
+      if (topo.supportsHold && !simPausedEndpoint && step.edge === "e2" && simStats.queued > 0) {
+        simLogs.unshift({
+          type: step.type,
+          src: step.src,
+          dst: step.dst,
+          msg: `Flushed ${simStats.queued} queued events in 1 batch!`,
+          held: false,
+          wake: 1
+        });
+        simStats.queued = 0;
+        simStats.wakeups += 1;
+      } else {
+        if (topo.supportsHold && simPausedEndpoint && step.edge === "e1") {
+          simStats.queued += 1;
+          isHeld = true;
+        }
+        simStats.wakeups += step.wake || 0;
+        simLogs.unshift({
+          type: step.type,
+          src: step.src,
+          dst: step.dst,
+          msg: step.msg,
+          held: isHeld,
+          wake: step.wake || 0
+        });
+      }
+      renderSimCanvas(step);
+    }
+
+    renderStats();
+    renderLogs();
+  }
+
+  function startSimLoop() {
+    clearInterval(simTimer);
+    if (!simPlaying) return;
+    const interval = Math.max(450, Math.round(1600 / simSpeed));
+    simTimer = setInterval(() => advanceTick(false), interval);
+  }
+
+  // Wire UI Events
+  document.getElementById("langZhBtn").addEventListener("click", () => { lang = "zh"; applyLanguage(); });
+  document.getElementById("langEnBtn").addEventListener("click", () => { lang = "en"; applyLanguage(); });
+
+  document.querySelectorAll(".host-pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentHost = btn.getAttribute("data-host");
+      document.querySelectorAll(".host-pill").forEach(b => {
+        const act = b === btn;
+        b.className = act
+          ? "host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all"
+          : "host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all";
+      });
+      document.getElementById("heroCmdCode").textContent = HOST_CMDS[currentHost];
+    });
+  });
+
+  document.getElementById("copyHeroCmd").addEventListener("click", () => {
+    copyText(document.getElementById("heroCmdCode").textContent, lang === "zh" ? "已复制命令" : "Command copied");
+  });
+
+  // Batching card interactive toggle
+  document.getElementById("batchOffBtn").addEventListener("click", () => {
+    document.getElementById("batchOffBtn").className = "rounded bg-zinc-900 px-1.5 py-0.5 text-white";
+    document.getElementById("batchOnBtn").className = "rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900";
+    document.getElementById("batchBar").style.width = "100%";
+    document.getElementById("batchBar").className = "h-full rounded-full bg-amber-500 transition-all duration-300";
+    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "50 次 Agent 唤醒" : "50 Agent Wakeups";
+    document.getElementById("batchWakeLabel").className = "font-mono font-bold text-amber-600";
+    document.getElementById("batchSaveText").textContent = "50× context cost";
+    document.getElementById("batchSaveText").className = "font-semibold text-amber-700";
+  });
+  document.getElementById("batchOnBtn").addEventListener("click", () => {
+    document.getElementById("batchOnBtn").className = "rounded bg-blue-600 px-1.5 py-0.5 text-white";
+    document.getElementById("batchOffBtn").className = "rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900";
+    document.getElementById("batchBar").style.width = "4%";
+    document.getElementById("batchBar").className = "h-full rounded-full bg-blue-600 transition-all duration-300";
+    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "1 次 Agent 唤醒" : "1 Agent Wakeup";
+    document.getElementById("batchWakeLabel").className = "font-mono font-bold text-blue-600";
+    document.getElementById("batchSaveText").textContent = "-98% Token";
+    document.getElementById("batchSaveText").className = "font-semibold text-emerald-700";
+  });
+
+  // Simulator controls
+  document.getElementById("simPlayBtn").addEventListener("click", () => {
+    simPlaying = !simPlaying;
+    document.getElementById("simPlayIcon").textContent = simPlaying ? "⏸" : "▶";
+    document.getElementById("simPlayText").textContent = simPlaying ? I18N[lang].sim_pause : I18N[lang].sim_play;
+    startSimLoop();
+  });
+  document.getElementById("simStepBtn").addEventListener("click", () => advanceTick(false));
+  document.getElementById("simInjectBtn").addEventListener("click", () => advanceTick(true));
+  document.getElementById("simResetBtn").addEventListener("click", () => selectTopology(simTopoIdx));
+
+  document.getElementById("simHoldToggleBtn").addEventListener("click", () => {
+    simPausedEndpoint = !simPausedEndpoint;
+    renderSimMeta();
+    if (!simPausedEndpoint && simStats.queued > 0) {
+      advanceTick(false);
+    } else {
+      renderSimCanvas(null);
+    }
+  });
+
+  document.querySelectorAll(".speed-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      simSpeed = Number(btn.getAttribute("data-speed"));
+      document.querySelectorAll(".speed-btn").forEach(b => {
+        b.className = b === btn
+          ? "speed-btn rounded bg-zinc-900 px-2 py-1 text-white"
+          : "speed-btn rounded px-2 py-1 text-zinc-600 hover:text-zinc-900";
+      });
+      startSimLoop();
+    });
+  });
+
+  document.getElementById("tabLogBtn").addEventListener("click", () => {
+    simTab = "log";
+    document.getElementById("tabLogBtn").className = "rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-white";
+    document.getElementById("tabJsonBtn").className = "rounded-md px-2.5 py-1 text-xs font-medium text-zinc-600 hover:text-zinc-900";
+    document.getElementById("panelLog").classList.remove("hidden");
+    document.getElementById("panelJson").classList.add("hidden");
+  });
+  document.getElementById("tabJsonBtn").addEventListener("click", () => {
+    simTab = "json";
+    document.getElementById("tabJsonBtn").className = "rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-white";
+    document.getElementById("tabLogBtn").className = "rounded-md px-2.5 py-1 text-xs font-medium text-zinc-600 hover:text-zinc-900";
+    document.getElementById("panelJson").classList.remove("hidden");
+    document.getElementById("panelLog").classList.add("hidden");
+  });
+  document.getElementById("copyBlueprintBtn").addEventListener("click", () => {
+    copyText(JSON.stringify(TOPOLOGIES[simTopoIdx].blueprint, null, 2), lang === "zh" ? "已复制蓝图 JSON" : "Blueprint JSON copied");
+  });
+
+  // Comparison filter
+  document.querySelectorAll(".cmp-filter").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentCmpFilter = btn.getAttribute("data-cmp");
+      document.querySelectorAll(".cmp-filter").forEach(b => {
+        b.className = b === btn
+          ? "cmp-filter rounded-lg bg-zinc-900 px-3 py-1.5 font-medium text-white"
+          : "cmp-filter rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-medium text-zinc-600 hover:text-zinc-900";
+      });
+      renderComparison();
+    });
+  });
+
+  // Quickstart tabs
+  function renderQuickstart() {
+    document.getElementById("qsCodePre").textContent = QS_SNIPPETS[currentQTab];
+  }
+  document.querySelectorAll(".qtab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentQTab = btn.getAttribute("data-qtab");
+      document.querySelectorAll(".qtab-btn").forEach(b => {
+        b.className = b === btn
+          ? "qtab-btn rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white"
+          : "qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900";
+      });
+      renderQuickstart();
+    });
+  });
+  document.getElementById("copyQsBtn").addEventListener("click", () => {
+    copyText(QS_SNIPPETS[currentQTab], lang === "zh" ? "已复制配置" : "Snippet copied");
+  });
+
+  // Init
+  renderQuickstart();
+  selectTopology(0);
+  applyLanguage();
+  startSimLoop();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "vars": [
+    "OPENCODE_URL",
+    "FEISHU_WEBHOOK_URL"
+  ],
+  "identities": [
+    { "name": "monitor", "manager": false },
+    { "name": "ops-agent", "manager": false },
+    { "name": "oncall", "manager": false }
+  ],
+  "endpoints": [
+    {
+      "name": "ops/burst-triage",
+      "owner": "ops-agent",
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${OPENCODE_URL}",
+          "session_mode": "batch",
+          "delivery": "queue"
+        }
+      },
+      "max_wait_ms": 60000,
+      "min_interval_ms": 300000,
+      "max_messages": 50
+    },
+    {
+      "name": "ops/nightly-digest",
+      "owner": "ops-agent",
+      "paused": true,
+      "delivery": {
+        "kind": "opencode",
+        "config": {
+          "url": "${OPENCODE_URL}",
+          "session_mode": "batch",
+          "delivery": "queue"
+        }
+      },
+      "max_wait_ms": 10000,
+      "max_messages": 100
+    },
+    {
+      "name": "ops/feishu-report",
+      "owner": "oncall",
+      "delivery": {
+        "kind": "feishu",
+        "config": {
+          "webhook": "${FEISHU_WEBHOOK_URL}"
+        }
+      }
+    }
+  ],
+  "subscriptions": [
+    {
+      "name": "ops-failures-only",
+      "endpoint": "ops/burst-triage",
+      "source": "monitor",
+      "type": "metrics.*",
+      "all": [
+        { "field": "stats.failed", "op": "gt", "value": 0 }
+      ]
+    },
+    {
+      "name": "ops-collect-for-night",
+      "endpoint": "ops/nightly-digest",
+      "source": "monitor",
+      "type": "audit.event"
+    },
+    {
+      "name": "ops-agent-report-out",
+      "endpoint": "ops/feishu-report",
+      "source": "ops-agent",
+      "type": "report.*"
+    }
+  ]
+}
