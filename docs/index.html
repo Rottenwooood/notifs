@@ -21,7 +21,13 @@
       --accent: #2563EB;
       --accent-soft: #EFF6FF;
     }
-    html { scroll-behavior: smooth; }
+    html {
+      scroll-behavior: smooth;
+      font-size: 19.2px; /* 120% root scale on desktop */
+    }
+    @media (max-width: 768px) {
+      html { font-size: 16.5px; }
+    }
     body {
       font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
       font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -79,15 +85,15 @@
             <circle cx="22.5" cy="9.5" r="2.3" fill="#FFFFFF"/>
             <circle cx="22.5" cy="22.5" r="2.3" fill="#FFFFFF"/>
           </svg>
-          <span class="font-mono text-[15px] font-bold tracking-tight text-zinc-900">notifs</span>
+          <span class="font-mono text-[0.9375rem] font-bold tracking-tight text-zinc-900">notifs</span>
         </a>
-        <a href="https://github.com/Rottenwooood/notifs/releases" target="_blank" rel="noopener noreferrer" class="hidden items-center gap-1 rounded-full border border-zinc-200/90 bg-white px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 transition-colors sm:inline-flex">
+        <a href="https://github.com/Rottenwooood/notifs/releases" target="_blank" rel="noopener noreferrer" class="hidden items-center gap-1 rounded-full border border-zinc-200/90 bg-white px-2.5 py-0.5 font-mono text-[0.6875rem] font-medium text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 transition-colors sm:inline-flex">
           <span>v0.2.2</span>
           <span class="text-zinc-400">→</span>
         </a>
       </div>
 
-      <nav class="hidden items-center gap-1 rounded-full border border-zinc-200/80 bg-white/80 px-1.5 py-1 text-[13px] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] md:flex">
+      <nav class="hidden items-center gap-1 rounded-full border border-zinc-200/80 bg-white/80 px-1.5 py-1 text-[0.8125rem] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] md:flex">
         <a href="#ideas" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_ideas">核心机制</a>
         <a href="#simulator" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_sim">实时模拟器</a>
         <a href="#compare" class="rounded-full px-3 py-1 tracking-wide hover:bg-zinc-100 hover:text-zinc-950 transition-colors" data-i18n="nav_compare">对比选型</a>
@@ -95,11 +101,11 @@
       </nav>
 
       <div class="flex items-center gap-2">
-        <div class="flex rounded-full border border-zinc-200 bg-white p-0.5 font-mono text-[11px] font-medium">
+        <div class="flex rounded-full border border-zinc-200 bg-white p-0.5 font-mono text-[0.6875rem] font-medium">
           <button id="langZhBtn" type="button" class="rounded-full bg-zinc-900 px-2.5 py-1 text-white transition-colors">中文</button>
           <button id="langEnBtn" type="button" class="rounded-full px-2.5 py-1 text-zinc-500 hover:text-zinc-900 transition-colors">EN</button>
         </div>
-        <a href="https://github.com/Rottenwooood/notifs" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 font-mono text-[11px] font-semibold text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50 transition-colors">
+        <a href="https://github.com/Rottenwooood/notifs" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 font-mono text-[0.6875rem] font-semibold text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50 transition-colors">
           <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
           <span>GitHub</span>
         </a>
@@ -112,7 +118,7 @@
     <section class="mx-auto max-w-6xl px-4 pt-12 pb-14 sm:px-6 sm:pt-16 sm:pb-20">
       <div class="grid items-center gap-10 lg:grid-cols-12">
         <div class="lg:col-span-6">
-          <div class="mb-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-[11px] font-medium text-zinc-600 shadow-xs">
+          <div class="mb-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-[0.6875rem] font-medium text-zinc-600 shadow-xs">
             <span class="h-1.5 w-1.5 rounded-full bg-blue-600"></span>
             <span class="font-mono">SQLite WAL · MIT · Node &gt;= 20</span>
           </div>
@@ -126,12 +132,12 @@
           </p>
 
           <div class="mt-7 flex flex-wrap items-center gap-3">
-            <a href="#simulator" class="group inline-flex items-center gap-2 rounded-full bg-zinc-950 px-5 py-2.5 text-[13.5px] font-semibold tracking-wide text-white shadow-[0_2px_10px_rgba(24,24,27,0.18)] hover:-translate-y-0.5 hover:bg-zinc-800 transition-all">
+            <a href="#simulator" class="group inline-flex items-center gap-2 rounded-full bg-zinc-950 px-5 py-2.5 text-[0.8438rem] font-semibold tracking-wide text-white shadow-[0_2px_10px_rgba(24,24,27,0.18)] hover:-translate-y-0.5 hover:bg-zinc-800 transition-all">
               <svg class="h-3.5 w-3.5 text-blue-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
               <span data-i18n="hero_cta_sim">体验实时拓扑模拟器</span>
               <span class="font-mono text-zinc-400 group-hover:translate-y-0.5 transition-transform">↓</span>
             </a>
-            <a href="#quickstart" class="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white px-5 py-2.5 text-[13.5px] font-semibold tracking-wide text-zinc-800 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 transition-all">
+            <a href="#quickstart" class="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white px-5 py-2.5 text-[0.8438rem] font-semibold tracking-wide text-zinc-800 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 transition-all">
               <svg class="h-3.5 w-3.5 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
               <span data-i18n="hero_cta_start">30 秒跑通</span>
             </a>
@@ -141,18 +147,18 @@
           <div class="mt-7 overflow-hidden rounded-xl border border-zinc-200/90 bg-white shadow-[0_2px_12px_rgba(24,24,27,0.04)]">
             <div class="flex items-center justify-between border-b border-zinc-200/80 bg-zinc-50/80 px-2.5 py-1.5">
               <div class="flex items-center gap-1">
-                <button type="button" data-host="opencode" class="host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all">OpenCode</button>
-                <button type="button" data-host="codex" class="host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Codex</button>
-                <button type="button" data-host="feishu" class="host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Feishu NAT</button>
+                <button type="button" data-host="opencode" class="host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[0.6875rem] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all">OpenCode</button>
+                <button type="button" data-host="codex" class="host-pill rounded-md px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Codex</button>
+                <button type="button" data-host="feishu" class="host-pill rounded-md px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-zinc-500 hover:text-zinc-900 transition-all">Feishu NAT</button>
               </div>
-              <button id="copyHeroCmd" type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 transition-colors">
+              <button id="copyHeroCmd" type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[0.6875rem] font-medium text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 transition-colors">
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 <span data-i18n="btn_copy">复制</span>
               </button>
             </div>
             <div class="flex items-center gap-2.5 bg-white px-3.5 py-3">
               <span class="select-none font-mono text-xs font-bold text-blue-600">$</span>
-              <pre id="heroCmdCode" class="flex-1 overflow-x-auto font-mono text-[12px] font-medium text-zinc-800 scrollbar-thin">npm install -g notifs &amp;&amp; notifs init &amp;&amp; notifs start</pre>
+              <pre id="heroCmdCode" class="flex-1 overflow-x-auto font-mono text-[0.75rem] font-medium text-zinc-800 scrollbar-thin">npm install -g notifs &amp;&amp; notifs init &amp;&amp; notifs start</pre>
             </div>
           </div>
         </div>
@@ -165,7 +171,7 @@
                 <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
                 <span class="font-mono text-xs font-semibold text-zinc-700">notifs-hub · 127.0.0.1:7710</span>
               </div>
-              <span class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-500" data-i18n="hero_diag_tag">单向发信 · 异步路由</span>
+              <span class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-500" data-i18n="hero_diag_tag">单向发信 · 异步路由</span>
             </div>
 
             <svg viewBox="0 0 560 280" class="w-full h-auto" role="img" aria-label="notifs live architecture">
@@ -279,18 +285,18 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">01</span>
-                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">Fire &amp; Forget</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">Fire &amp; Forget</span>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i1_t">发完即走，不阻塞</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[11px]">
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6875rem]">
                 <div class="flex items-center justify-between text-zinc-500">
                   <span>POST /api/messages</span>
-                  <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">202 Accepted</span>
+                  <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[0.625rem] font-semibold text-emerald-700">202 Accepted</span>
                 </div>
-                <div class="mt-2 rounded bg-zinc-950 p-2 text-[10.5px] text-zinc-200">
+                <div class="mt-2 rounded bg-zinc-950 p-2 text-[0.6562rem] text-zinc-200">
                   {"type":"job.done","content":{"ok":true}}
                 </div>
-                <div class="mt-2 flex items-center justify-between text-[10px] text-zinc-500">
+                <div class="mt-2 flex items-center justify-between text-[0.625rem] text-zinc-500">
                   <span>HTTP · Unix Socket · MCP</span>
                   <span class="text-zinc-900 font-semibold">SQLite WAL ✓</span>
                 </div>
@@ -304,21 +310,21 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">02</span>
-                <div class="flex rounded-md border border-zinc-200 bg-white p-0.5 text-[10px] font-medium">
+                <div class="flex rounded-md border border-zinc-200 bg-white p-0.5 text-[0.625rem] font-medium">
                   <button type="button" id="batchOffBtn" class="rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900" data-i18n="i2_off">直推</button>
                   <button type="button" id="batchOnBtn" class="rounded bg-blue-600 px-1.5 py-0.5 text-white" data-i18n="i2_on">攒批 5s</button>
                 </div>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i2_t">把 50 条告警攒成 1 次唤醒</h3>
               <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3">
-                <div class="flex items-center justify-between text-[11px] text-zinc-500">
+                <div class="flex items-center justify-between text-[0.6875rem] text-zinc-500">
                   <span data-i18n="i2_in">50 条并发日志</span>
                   <span id="batchWakeLabel" class="font-mono font-bold text-blue-600">1 次 Agent 唤醒</span>
                 </div>
                 <div class="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-100">
                   <div id="batchBar" class="h-full w-[4%] rounded-full bg-blue-600 transition-all duration-300"></div>
                 </div>
-                <div class="mt-2.5 flex items-center justify-between font-mono text-[10px] text-zinc-500">
+                <div class="mt-2.5 flex items-center justify-between font-mono text-[0.625rem] text-zinc-500">
                   <span>max_wait_ms: 5000</span>
                   <span id="batchSaveText" class="font-semibold text-emerald-700">-98% Token</span>
                 </div>
@@ -332,10 +338,10 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">03</span>
-                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">all[] rules</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">all[] rules</span>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i3_t">按字段条件决定下一步</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
                 <div class="flex items-center justify-between rounded bg-blue-50 px-2 py-1.5 text-blue-800">
                   <span>approved == false</span>
                   <span>→ Coder</span>
@@ -344,7 +350,7 @@
                   <span>approved == true</span>
                   <span>→ Feishu ✓</span>
                 </div>
-                <div class="mt-2 text-[10px] text-zinc-400">
+                <div class="mt-2 text-[0.625rem] text-zinc-400">
                   ops: eq · ne · gt · lt · prefix · contains · has
                 </div>
               </div>
@@ -357,10 +363,10 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">04</span>
-                <span class="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">Held / Resume</span>
+                <span class="rounded bg-amber-100 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-amber-800">Held / Resume</span>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i4_t">白天挂起积压，夜间批量跑完</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
                 <div class="flex items-center justify-between border-b border-zinc-100 pb-1.5">
                   <span class="text-zinc-500">paused: true</span>
                   <span class="text-amber-700 font-semibold">queued: 24</span>
@@ -379,7 +385,7 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">05</span>
-                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600">NAT Bridge</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">NAT Bridge</span>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i5_t">不需要公网 IP，飞书直连内网</h3>
               <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2.5 py-3">
@@ -413,14 +419,14 @@
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">06</span>
-                <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">MCP --manager</span>
+                <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-blue-700">MCP --manager</span>
               </div>
               <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i6_t">Agent 自己改连线，干完再拆</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[10.5px]">
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
                 <div class="text-blue-700">mcp.set_subscription({</div>
                 <div class="pl-3 text-zinc-600">source: "planner", endpoint: "worker-2"</div>
                 <div class="text-blue-700">})</div>
-                <div class="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
+                <div class="mt-1.5 flex items-center justify-between text-[0.625rem] text-zinc-500">
                   <span>export_topology · apply --dry-run</span>
                   <span class="text-emerald-600">live ✓</span>
                 </div>
@@ -454,7 +460,7 @@
             <button id="simStepBtn" type="button" class="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 transition-colors" data-i18n="sim_step">单步</button>
             <button id="simInjectBtn" type="button" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors" data-i18n="sim_inject">+ 发送测试消息</button>
             <button id="simResetBtn" type="button" class="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-colors" data-i18n="sim_reset">重置</button>
-            <div class="flex rounded-lg border border-zinc-200 bg-white p-0.5 font-mono text-[11px]">
+            <div class="flex rounded-lg border border-zinc-200 bg-white p-0.5 font-mono text-[0.6875rem]">
               <button type="button" data-speed="1" class="speed-btn rounded bg-zinc-900 px-2 py-1 text-white">1×</button>
               <button type="button" data-speed="2" class="speed-btn rounded px-2 py-1 text-zinc-600 hover:text-zinc-900">2×</button>
               <button type="button" data-speed="4" class="speed-btn rounded px-2 py-1 text-zinc-600 hover:text-zinc-900">4×</button>
@@ -476,10 +482,10 @@
                   <p id="simActiveDesc" class="text-xs text-zinc-500 mt-0.5"></p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button id="simHoldToggleBtn" type="button" class="hidden rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100">
+                  <button id="simHoldToggleBtn" type="button" class="hidden rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[0.6875rem] font-semibold text-amber-800 hover:bg-amber-100">
                     paused: true (点击 Resume)
                   </button>
-                  <span id="simTickBadge" class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600">tick #0</span>
+                  <span id="simTickBadge" class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-600">tick #0</span>
                 </div>
               </div>
 
@@ -491,26 +497,26 @@
               <!-- Selected Node Inspector Bar -->
               <div id="nodeInspector" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
                 <span class="text-zinc-600" id="nodeInspectorText">点击画布上的任意节点查看它的 Identity / Endpoint 配置。</span>
-                <span id="nodeInspectorBadge" class="font-mono text-[11px] font-medium text-blue-600"></span>
+                <span id="nodeInspectorBadge" class="font-mono text-[0.6875rem] font-medium text-blue-600"></span>
               </div>
             </div>
 
             <!-- Live Stats Strip -->
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div class="rounded-xl border border-zinc-200 bg-white p-3">
-                <div class="text-[11px] text-zinc-500" data-i18n="stat_pub">已发布消息</div>
+                <div class="text-[0.6875rem] text-zinc-500" data-i18n="stat_pub">已发布消息</div>
                 <div id="statPublished" class="mt-1 font-mono text-xl font-bold text-zinc-900">0</div>
               </div>
               <div class="rounded-xl border border-zinc-200 bg-white p-3">
-                <div class="text-[11px] text-zinc-500" data-i18n="stat_wake">Agent 唤醒次数</div>
+                <div class="text-[0.6875rem] text-zinc-500" data-i18n="stat_wake">Agent 唤醒次数</div>
                 <div id="statWakeups" class="mt-1 font-mono text-xl font-bold text-blue-600">0</div>
               </div>
               <div class="rounded-xl border border-zinc-200 bg-white p-3">
-                <div class="text-[11px] text-zinc-500" data-i18n="stat_queued">队列积压 / 攒批</div>
+                <div class="text-[0.6875rem] text-zinc-500" data-i18n="stat_queued">队列积压 / 攒批</div>
                 <div id="statQueued" class="mt-1 font-mono text-xl font-bold text-amber-600">0</div>
               </div>
               <div class="rounded-xl border border-zinc-200 bg-white p-3">
-                <div class="text-[11px] text-zinc-500" data-i18n="stat_subs">活跃订阅规则</div>
+                <div class="text-[0.6875rem] text-zinc-500" data-i18n="stat_subs">活跃订阅规则</div>
                 <div id="statSubs" class="mt-1 font-mono text-xl font-bold text-emerald-600">2</div>
               </div>
             </div>
@@ -523,15 +529,15 @@
                 <button type="button" id="tabLogBtn" class="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-white" data-i18n="tab_log">实时消息流</button>
                 <button type="button" id="tabJsonBtn" class="rounded-md px-2.5 py-1 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="tab_json">蓝图配置 JSON</button>
               </div>
-              <button type="button" id="copyBlueprintBtn" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy_bp">复制蓝图</button>
+              <button type="button" id="copyBlueprintBtn" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy_bp">复制蓝图</button>
             </div>
 
             <!-- Panel: Live Log -->
-            <div id="panelLog" class="h-[400px] overflow-y-auto p-3 space-y-2 scrollbar-thin font-mono text-[11px]"></div>
+            <div id="panelLog" class="h-[400px] overflow-y-auto p-3 space-y-2 scrollbar-thin font-mono text-[0.6875rem]"></div>
 
             <!-- Panel: Blueprint JSON -->
             <div id="panelJson" class="hidden h-[400px] overflow-y-auto bg-zinc-950 p-3.5 scrollbar-thin">
-              <pre id="blueprintPre" class="font-mono text-[11px] leading-relaxed text-zinc-200 whitespace-pre-wrap"></pre>
+              <pre id="blueprintPre" class="font-mono text-[0.6875rem] leading-relaxed text-zinc-200 whitespace-pre-wrap"></pre>
             </div>
           </div>
         </div>
@@ -587,7 +593,7 @@
               <button type="button" data-qtab="feishu" class="qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="qt_feishu">飞书长连接入站</button>
               <button type="button" data-qtab="bridge" class="qtab-btn rounded-md px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900" data-i18n="qt_bridge">内网 NAT 穿透 Bridge</button>
             </div>
-            <button id="copyQsBtn" type="button" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy">复制</button>
+            <button id="copyQsBtn" type="button" class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-zinc-600 hover:bg-zinc-100" data-i18n="btn_copy">复制</button>
           </div>
           <pre id="qsCodePre" class="overflow-x-auto bg-zinc-950 p-5 font-mono text-xs leading-relaxed text-zinc-100"></pre>
         </div>
@@ -1180,7 +1186,7 @@ notifs bridge \\
       return `<button type="button" data-topo-idx="${idx}" class="topo-tab flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
         active ? "border-blue-300 bg-blue-50/80 shadow-xs" : "border-zinc-200 bg-white hover:border-zinc-300"
       }">
-        <span class="font-mono text-[10px] font-bold ${active ? "text-blue-600" : "text-zinc-400"}">${t.num}</span>
+        <span class="font-mono text-[0.625rem] font-bold ${active ? "text-blue-600" : "text-zinc-400"}">${t.num}</span>
         <span class="mt-0.5 text-xs font-semibold ${active ? "text-zinc-900" : "text-zinc-700"} line-clamp-1">${title}</span>
       </button>`;
     }).join("");
@@ -1218,10 +1224,10 @@ notifs bridge \\
     if (topo.supportsHold) {
       holdBtn.classList.remove("hidden");
       if (simPausedEndpoint) {
-        holdBtn.className = "rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100";
+        holdBtn.className = "rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[0.6875rem] font-semibold text-amber-800 hover:bg-amber-100";
         holdBtn.textContent = lang === "zh" ? "paused: true (点击 Resume 放行)" : "paused: true (Click to Resume)";
       } else {
-        holdBtn.className = "rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100";
+        holdBtn.className = "rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-[0.6875rem] font-semibold text-emerald-800 hover:bg-emerald-100";
         holdBtn.textContent = lang === "zh" ? "active (点击设为 Held 挂起)" : "active (Click to Hold)";
       }
     } else {
@@ -1257,10 +1263,10 @@ notifs bridge \\
       return `<div class="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-zinc-900">${l.type}</span>
-          <span class="rounded px-1.5 py-0.5 text-[9.5px] font-bold ${badgeCls}">${statusText}</span>
+          <span class="rounded px-1.5 py-0.5 text-[0.5938rem] font-bold ${badgeCls}">${statusText}</span>
         </div>
-        <div class="mt-1 text-[10px] text-zinc-500">${l.src} → ${l.dst}</div>
-        <div class="mt-1 rounded bg-white px-2 py-1 text-[10px] text-zinc-700 border border-zinc-100 break-all">${l.msg}</div>
+        <div class="mt-1 text-[0.625rem] text-zinc-500">${l.src} → ${l.dst}</div>
+        <div class="mt-1 rounded bg-white px-2 py-1 text-[0.625rem] text-zinc-700 border border-zinc-100 break-all">${l.msg}</div>
       </div>`;
     }).join("");
   }
@@ -1451,8 +1457,8 @@ notifs bridge \\
       document.querySelectorAll(".host-pill").forEach(b => {
         const act = b === btn;
         b.className = act
-          ? "host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all"
-          : "host-pill rounded-md px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-all";
+          ? "host-pill rounded-md bg-white px-2.5 py-1 font-mono text-[0.6875rem] font-semibold text-zinc-900 shadow-xs ring-1 ring-zinc-200/90 transition-all"
+          : "host-pill rounded-md px-2.5 py-1 font-mono text-[0.6875rem] font-medium text-zinc-500 hover:text-zinc-900 transition-all";
       });
       document.getElementById("heroCmdCode").textContent = HOST_CMDS[currentHost];
     });
