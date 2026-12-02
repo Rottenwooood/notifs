@@ -134,12 +134,12 @@
           <div class="mt-7 flex flex-wrap items-center gap-3">
             <a href="#simulator" class="group inline-flex items-center gap-2 rounded-full bg-zinc-950 px-5 py-2.5 text-[0.8438rem] font-semibold tracking-wide text-white shadow-[0_2px_10px_rgba(24,24,27,0.18)] hover:-translate-y-0.5 hover:bg-zinc-800 transition-all">
               <svg class="h-3.5 w-3.5 text-blue-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-              <span data-i18n="hero_cta_sim">体验实时拓扑模拟器</span>
+              <span data-i18n="hero_cta_sim">在线试玩</span>
               <span class="font-mono text-zinc-400 group-hover:translate-y-0.5 transition-transform">↓</span>
             </a>
             <a href="#quickstart" class="inline-flex items-center gap-2 rounded-full border border-zinc-300/90 bg-white px-5 py-2.5 text-[0.8438rem] font-semibold tracking-wide text-zinc-800 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 transition-all">
               <svg class="h-3.5 w-3.5 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-              <span data-i18n="hero_cta_start">30 秒跑通</span>
+              <span data-i18n="hero_cta_start">快速上手</span>
             </a>
           </div>
 
@@ -280,104 +280,174 @@
         </div>
 
         <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          <!-- Idea 01 -->
+          <!-- Idea 01: Peer Nodes -->
           <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">01</span>
-                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">Fire &amp; Forget</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">Peer Nodes</span>
               </div>
-              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i1_t">发完即走，不阻塞</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6875rem]">
-                <div class="flex items-center justify-between text-zinc-500">
-                  <span>POST /api/messages</span>
-                  <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[0.625rem] font-semibold text-emerald-700">202 Accepted</span>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i1_t">人 / 程序 / Agent 完全对等</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2.5 py-3">
+                <div class="grid grid-cols-3 gap-1.5 text-center font-mono text-[0.6875rem]">
+                  <div class="rounded-md border border-zinc-200 bg-[#FAFAF9] py-2 font-semibold text-zinc-800">Human</div>
+                  <div class="rounded-md border border-zinc-200 bg-[#FAFAF9] py-2 font-semibold text-zinc-800">Script</div>
+                  <div class="rounded-md border border-blue-200 bg-blue-50 py-2 font-semibold text-blue-700">Agent</div>
                 </div>
-                <div class="mt-2 rounded bg-zinc-950 p-2 text-[0.6562rem] text-zinc-200">
-                  {"type":"job.done","content":{"ok":true}}
-                </div>
-                <div class="mt-2 flex items-center justify-between text-[0.625rem] text-zinc-500">
-                  <span>HTTP · Unix Socket · MCP</span>
-                  <span class="text-zinc-900 font-semibold">SQLite WAL ✓</span>
+                <div class="mt-2.5 flex items-center justify-between border-t border-zinc-100 pt-2 font-mono text-[0.625rem] text-zinc-500">
+                  <span>Identity + Endpoint + Sub</span>
+                  <span class="font-semibold text-zinc-800">{ type, content }</span>
                 </div>
               </div>
             </div>
-            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i1_d">人、脚本、Agent 只需持 Token 发一条 <code>{ type, content }</code> 就结束当前轮次，不需要等下游执行完。</p>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i1_d">不内置角色、任务流或会话锁。人、脚本、AI Agent 抽象为同一种通信节点，任意方向自由连线。</p>
           </article>
 
-          <!-- Idea 02 (Interactive batching comparison!) -->
+          <!-- Idea 02 (Interactive per-target batching & pacing) -->
           <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">02</span>
                 <div class="flex rounded-md border border-zinc-200 bg-white p-0.5 text-[0.625rem] font-medium">
                   <button type="button" id="batchOffBtn" class="rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900" data-i18n="i2_off">直推</button>
-                  <button type="button" id="batchOnBtn" class="rounded bg-blue-600 px-1.5 py-0.5 text-white" data-i18n="i2_on">攒批 5s</button>
+                  <button type="button" id="batchOnBtn" class="rounded bg-blue-600 px-1.5 py-0.5 text-white" data-i18n="i2_on">攒批</button>
                 </div>
               </div>
-              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i2_t">把 50 条告警攒成 1 次唤醒</h3>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i2_t">按目标独立攒批与限频</h3>
               <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3">
                 <div class="flex items-center justify-between text-[0.6875rem] text-zinc-500">
-                  <span data-i18n="i2_in">50 条并发日志</span>
-                  <span id="batchWakeLabel" class="font-mono font-bold text-blue-600">1 次 Agent 唤醒</span>
+                  <span data-i18n="i2_in">突发消息流</span>
+                  <span id="batchWakeLabel" class="font-mono font-bold text-blue-600">合并为 1 个批次</span>
                 </div>
                 <div class="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-100">
-                  <div id="batchBar" class="h-full w-[4%] rounded-full bg-blue-600 transition-all duration-300"></div>
+                  <div id="batchBar" class="h-full w-[14%] rounded-full bg-blue-600 transition-all duration-300"></div>
                 </div>
                 <div class="mt-2.5 flex items-center justify-between font-mono text-[0.625rem] text-zinc-500">
-                  <span>max_wait_ms: 5000</span>
-                  <span id="batchSaveText" class="font-semibold text-emerald-700">-98% Token</span>
+                  <span>max_wait_ms · max_messages</span>
+                  <span id="batchSaveText" class="font-semibold text-emerald-700">min_interval_ms</span>
                 </div>
               </div>
             </div>
-            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i2_d">每个目标独立配置攒批窗口与最小发送间隔。多条消息合并成一次上下文注入，避免高频事件把 Agent 唤醒到破产。</p>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i2_d">每个目标独立设置等待窗口、批大小上限与最小间隔，把突发消息合并为单次批次交付，各目标互不阻塞。</p>
           </article>
 
-          <!-- Idea 03 -->
+          <!-- Idea 03: Feishu Adapter Reply Tree & Signed ReplyHandle -->
           <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">03</span>
-                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">all[] rules</span>
+                <span class="rounded bg-blue-50 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-blue-700">Feishu Adapter</span>
               </div>
-              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i3_t">按字段条件决定下一步</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
-                <div class="flex items-center justify-between rounded bg-blue-50 px-2 py-1.5 text-blue-800">
-                  <span>approved == false</span>
-                  <span>→ Coder</span>
-                </div>
-                <div class="mt-1.5 flex items-center justify-between rounded bg-emerald-50 px-2 py-1.5 text-emerald-800">
-                  <span>approved == true</span>
-                  <span>→ Feishu ✓</span>
-                </div>
-                <div class="mt-2 text-[0.625rem] text-zinc-400">
-                  ops: eq · ne · gt · lt · prefix · contains · has
-                </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i3_t">飞书 Adapter：回复树与签名句柄</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2 py-2.5">
+                <svg viewBox="0 0 320 96" class="w-full h-auto" role="img" aria-label="Feishu adapter reply tree session routing and signed reply handle">
+                  <defs>
+                    <marker id="rtArrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                      <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#2563EB"/>
+                    </marker>
+                    <marker id="rtArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                      <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#52525B"/>
+                    </marker>
+                  </defs>
+
+                  <!-- Left: Feishu Group Chat with Two Reply Trees -->
+                  <rect x="6" y="4" width="96" height="88" rx="7" fill="#FAFAF9" stroke="#E4E4E7" stroke-width="1"/>
+                  <text x="14" y="17" fill="#71717A" font-size="8.5" font-weight="600">飞书群聊</text>
+                  <line x1="12" y1="22" x2="96" y2="22" stroke="#E4E4E7" stroke-width="1"/>
+
+                  <!-- Tree A (blue) -->
+                  <circle cx="20" cy="33" r="3.6" fill="#2563EB"/>
+                  <text x="28" y="36" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="8.2" font-weight="700">话题 A</text>
+                  <path d="M 20 37 V 49 H 29" fill="none" stroke="#93C5FD" stroke-width="1.2"/>
+                  <circle cx="33" cy="49" r="2.8" fill="#60A5FA"/>
+                  <text x="40" y="52" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="7.8">回复 A1</text>
+
+                  <!-- Tree B (zinc) -->
+                  <circle cx="20" cy="67" r="3.6" fill="#52525B"/>
+                  <text x="28" y="70" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="8.2" font-weight="700">话题 B</text>
+                  <path d="M 20 71 V 82 H 29" fill="none" stroke="#D4D4D8" stroke-width="1.2"/>
+                  <circle cx="33" cy="82" r="2.8" fill="#71717A"/>
+                  <text x="40" y="85" fill="#52525B" font-family="JetBrains Mono, monospace" font-size="7.8">回复 B1</text>
+
+                  <!-- Center: Feishu-signed ReplyHandle routing -->
+                  <path d="M 102 40 C 146 40, 168 27, 212 27" fill="none" stroke="#2563EB" stroke-width="1.5" marker-end="url(#rtArrB)"/>
+                  <circle r="2.6" fill="#2563EB">
+                    <animateMotion dur="2.2s" repeatCount="indefinite" path="M 102 40 C 146 40, 168 27, 212 27"/>
+                  </circle>
+
+                  <path d="M 102 74 C 146 74, 168 70, 212 70" fill="none" stroke="#71717A" stroke-width="1.5" marker-end="url(#rtArrG)"/>
+                  <circle r="2.6" fill="#52525B">
+                    <animateMotion dur="2.2s" begin="1.0s" repeatCount="indefinite" path="M 102 74 C 146 74, 168 70, 212 70"/>
+                  </circle>
+
+                  <!-- Signed Handle Pill -->
+                  <rect x="115" y="42" width="86" height="19" rx="5" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1"/>
+                  <text x="158" y="54.5" text-anchor="middle" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="8.2" font-weight="600">ReplyHandle</text>
+
+                  <!-- Right: Isolated OpenCode / Codex Sessions -->
+                  <rect x="216" y="10" width="98" height="34" rx="7" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+                  <text x="265" y="25" text-anchor="middle" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700">Session #A</text>
+                  <text x="265" y="37" text-anchor="middle" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="7.8">thread_key: A</text>
+
+                  <rect x="216" y="52" width="98" height="34" rx="7" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1.2"/>
+                  <text x="265" y="67" text-anchor="middle" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700">Session #B</text>
+                  <text x="265" y="79" text-anchor="middle" fill="#71717A" font-family="JetBrains Mono, monospace" font-size="7.8">thread_key: B</text>
+                </svg>
               </div>
             </div>
-            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i3_d">订阅支持直接读取 JSON 里的任意深层字段。Coder 和 Reviewer 可以零代码互相打回重写，直到审核通过才通知你。</p>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i3_d">飞书入站为每条消息签发防伪 ReplyHandle，供 OpenCode / Codex 按回复树隔离并续接会话；出站 feishu-app 凭句柄精准回复原话题。</p>
           </article>
 
-          <!-- Idea 04 -->
+          <!-- Idea 04: 4-Channel Unified Inbound -->
           <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">04</span>
-                <span class="rounded bg-amber-100 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-amber-800">Held / Resume</span>
+                <span class="rounded bg-zinc-200/70 px-2 py-0.5 font-mono text-[0.625rem] font-medium text-zinc-600">Unified Inbound</span>
               </div>
-              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i4_t">白天挂起积压，夜间批量跑完</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
-                <div class="flex items-center justify-between border-b border-zinc-100 pb-1.5">
-                  <span class="text-zinc-500">paused: true</span>
-                  <span class="text-amber-700 font-semibold">queued: 24</span>
-                </div>
-                <div class="mt-2 flex items-center justify-between text-zinc-700">
-                  <span>$ notifs endpoint resume</span>
-                  <span class="text-emerald-600 font-semibold">flushed →</span>
-                </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i4_t">四通道统一入站</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2 py-2.5">
+                <svg viewBox="0 0 320 96" class="w-full h-auto" role="img" aria-label="4-channel unified inbound">
+                  <defs>
+                    <marker id="inArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                      <path d="M 1.5 2 L 8 5 L 1.5 8 z" fill="#2563EB"/>
+                    </marker>
+                  </defs>
+                  <!-- 4 Converging Curves -->
+                  <path d="M 68 15 C 115 15, 118 48, 152 48" fill="none" stroke="#D4D4D8" stroke-width="1.4"/>
+                  <path d="M 68 37 C 110 37, 118 48, 152 48" fill="none" stroke="#D4D4D8" stroke-width="1.4"/>
+                  <path d="M 68 59 C 110 59, 118 48, 152 48" fill="none" stroke="#D4D4D8" stroke-width="1.4"/>
+                  <path d="M 68 81 C 115 81, 118 48, 152 48" fill="none" stroke="#93C5FD" stroke-width="1.5"/>
+                  <line x1="152" y1="48" x2="174" y2="48" stroke="#2563EB" stroke-width="1.6" marker-end="url(#inArr)"/>
+
+                  <!-- Animated Pulses from all 4 channels -->
+                  <circle r="2.6" fill="#52525B"><animateMotion dur="2.0s" repeatCount="indefinite" path="M 68 15 C 115 15, 118 48, 152 48"/></circle>
+                  <circle r="2.6" fill="#52525B"><animateMotion dur="2.0s" begin="0.5s" repeatCount="indefinite" path="M 68 37 C 110 37, 118 48, 152 48"/></circle>
+                  <circle r="2.6" fill="#52525B"><animateMotion dur="2.0s" begin="1.0s" repeatCount="indefinite" path="M 68 59 C 110 59, 118 48, 152 48"/></circle>
+                  <circle r="2.8" fill="#2563EB"><animateMotion dur="2.0s" begin="1.5s" repeatCount="indefinite" path="M 68 81 C 115 81, 118 48, 152 48"/></circle>
+
+                  <!-- 4 Left Ports -->
+                  <rect x="8" y="6" width="60" height="18" rx="4" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1"/>
+                  <text x="38" y="18" text-anchor="middle" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="9" font-weight="600">HTTP</text>
+
+                  <rect x="8" y="28" width="60" height="18" rx="4" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1"/>
+                  <text x="38" y="40" text-anchor="middle" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="9" font-weight="600">IPC</text>
+
+                  <rect x="8" y="50" width="60" height="18" rx="4" fill="#FAFAF9" stroke="#D4D4D8" stroke-width="1"/>
+                  <text x="38" y="62" text-anchor="middle" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="9" font-weight="600">CLI</text>
+
+                  <rect x="8" y="72" width="60" height="18" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+                  <text x="38" y="84" text-anchor="middle" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">MCP</text>
+
+                  <!-- Right Unified Pipeline -->
+                  <rect x="178" y="20" width="134" height="56" rx="8" fill="#FAFAF9" stroke="#18181B" stroke-width="1.2"/>
+                  <text x="245" y="41" text-anchor="middle" fill="#18181B" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">Auth · Idempotent</text>
+                  <line x1="190" y1="50" x2="300" y2="50" stroke="#E4E4E7" stroke-width="1"/>
+                  <text x="245" y="65" text-anchor="middle" fill="#2563EB" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">SQLite WAL · Router</text>
+                </svg>
               </div>
             </div>
-            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i4_d">把重型任务目标设为暂停，白天所有事件安全存在 SQLite 里不触发模型；半夜一行命令恢复，一口气批量干完早起收日报。</p>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i4_d">HTTP、Unix Socket IPC（600 权限）、CLI 与 MCP 共用同一套身份认证、幂等去重与路由语义，发完即走。</p>
           </article>
 
           <!-- Idea 05 -->
@@ -414,25 +484,48 @@
             <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i5_d">飞书入站走长连接，内网机器运行 <code>notifs bridge</code> 反向连回中心。你在外用手机飞书回复，家里电脑上的 OpenCode / Codex 自动接手。</p>
           </article>
 
-          <!-- Idea 06 -->
+          <!-- Idea 06: Scoped Permissions -->
           <article class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAF9] p-5">
             <div>
               <div class="flex items-center justify-between">
                 <span class="font-mono text-xs font-bold text-blue-600">06</span>
-                <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-blue-700">MCP --manager</span>
+                <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-blue-700">RBAC Scope</span>
               </div>
-              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i6_t">Agent 自己改连线，干完再拆</h3>
-              <div class="my-4 rounded-lg border border-zinc-200 bg-white p-3 font-mono text-[0.6562rem]">
-                <div class="text-blue-700">mcp.set_subscription({</div>
-                <div class="pl-3 text-zinc-600">source: "planner", endpoint: "worker-2"</div>
-                <div class="text-blue-700">})</div>
-                <div class="mt-1.5 flex items-center justify-between text-[0.625rem] text-zinc-500">
-                  <span>export_topology · apply --dry-run</span>
-                  <span class="text-emerald-600">live ✓</span>
-                </div>
+              <h3 class="mt-2.5 text-base font-bold text-zinc-900" data-i18n="i6_t">按权限分配：最小可见 + 全局管理</h3>
+              <div class="my-4 rounded-lg border border-zinc-200 bg-white px-2 py-2.5">
+                <svg viewBox="0 0 320 96" class="w-full h-auto" role="img" aria-label="Scoped permissions comparison">
+                  <!-- Left Pane: Standard Identity (Only own subgraph visible) -->
+                  <rect x="6" y="6" width="146" height="84" rx="7" fill="#FAFAF9" stroke="#E4E4E7" stroke-width="1"/>
+                  <text x="16" y="21" fill="#52525B" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">identity</text>
+                  <text x="142" y="21" text-anchor="end" fill="#71717A" font-size="8.5">局部只读</text>
+                  <!-- Dimmed hidden edges & nodes -->
+                  <line x1="80" y1="44" x2="122" y2="44" stroke="#D4D4D8" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+                  <line x1="80" y1="44" x2="112" y2="72" stroke="#D4D4D8" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+                  <circle cx="126" cy="44" r="6" fill="#E4E4E7"/>
+                  <circle cx="116" cy="74" r="6" fill="#E4E4E7"/>
+                  <!-- Visible own node & subscription -->
+                  <line x1="36" y1="58" x2="72" y2="46" stroke="#18181B" stroke-width="1.6"/>
+                  <circle cx="32" cy="60" r="8" fill="#18181B"/>
+                  <text x="32" y="63" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="7.5" font-weight="700">Me</text>
+                  <circle cx="76" cy="44" r="7" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>
+
+                  <!-- Right Pane: --manager (Full graph control) -->
+                  <rect x="168" y="6" width="146" height="84" rx="7" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.1"/>
+                  <text x="178" y="21" fill="#1D4ED8" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">--manager</text>
+                  <text x="304" y="21" text-anchor="end" fill="#2563EB" font-size="8.5" font-weight="600">全局编排</text>
+                  <!-- Active animated full topology -->
+                  <line x1="196" y1="60" x2="238" y2="44" stroke="#2563EB" stroke-width="1.6"/>
+                  <line x1="238" y1="44" x2="286" y2="44" stroke="#2563EB" stroke-width="1.6"/>
+                  <line x1="238" y1="44" x2="276" y2="74" stroke="#2563EB" stroke-width="1.6"/>
+                  <line x1="196" y1="60" x2="276" y2="74" stroke="#60A5FA" stroke-width="1.3" stroke-dasharray="3 2.5" class="flow-dash"/>
+                  <circle cx="194" cy="60" r="7.5" fill="#2563EB"/>
+                  <circle cx="238" cy="44" r="7.5" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8"/>
+                  <circle cx="288" cy="44" r="6.5" fill="#2563EB"/>
+                  <circle cx="278" cy="74" r="6.5" fill="#2563EB"/>
+                </svg>
               </div>
             </div>
-            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i6_d">给主 Agent 赋予管理权限后，它能在运行时通过 MCP 工具临时拉起子 Agent、接好订阅链路、干完再拆线，无需重启中心。</p>
+            <p class="text-xs leading-relaxed text-zinc-600" data-i18n="i6_d">低权限身份只看到自己的队列和相关订阅，自动隐藏凭据与他人条件；高权限身份可通过 CLI / MCP 动态编排整张拓扑。</p>
           </article>
         </div>
       </div>
@@ -629,28 +722,28 @@
       nav_start: "快速开始",
       hero_title: "发完即走的消息。<br>无限组合的拓扑。",
       hero_sub: "别再为每个脚本、Agent 和聊天软件写胶水代码。<code>notifs</code> 把<strong>人（飞书 / 企微 / Bark）</strong>、<strong>脚本</strong>和 <strong>AI Agent（OpenCode / Codex）</strong>拉平为同一种节点，用「身份 + 目标 + 订阅」自由连线。",
-      hero_cta_sim: "体验实时拓扑模拟器",
-      hero_cta_start: "30 秒跑通",
+      hero_cta_sim: "在线试玩",
+      hero_cta_start: "快速上手",
       hero_diag_tag: "单向发信 · 异步路由",
       btn_copy: "复制",
       ideas_kicker: "WHY NOTIFS",
       ideas_title: "六个设计，把任意节点连成网",
       ideas_sub: "不内置团队角色、工作流引擎或会话锁——全部靠极简的发布与订阅规则组合出来。",
-      i1_t: "发完即走，不阻塞",
-      i1_d: "人、脚本、Agent 只需持 Token 发一条 { type, content } 就结束当前轮次，不需要等下游执行完。",
+      i1_t: "人 / 程序 / Agent 完全对等",
+      i1_d: "不内置角色、任务流或会话锁。人、脚本、AI Agent 抽象为同一种通信节点，任意方向自由连线。",
       i2_off: "直推",
-      i2_on: "攒批 5s",
-      i2_t: "把 50 条告警攒成 1 次唤醒",
-      i2_in: "50 条并发日志",
-      i2_d: "每个目标独立配置攒批窗口与最小发送间隔。多条消息合并成一次上下文注入，避免高频事件把 Agent 唤醒到破产。",
-      i3_t: "按字段条件决定下一步",
-      i3_d: "订阅支持直接读取 JSON 里的任意深层字段。Coder 和 Reviewer 可以零代码互相打回重写，直到审核通过才通知你。",
-      i4_t: "白天挂起积压，夜间批量跑完",
-      i4_d: "把重型任务目标设为暂停，白天所有事件安全存在 SQLite 里不触发模型；半夜一行命令恢复，一口气批量干完早起收日报。",
+      i2_on: "攒批",
+      i2_t: "按目标独立攒批与限频",
+      i2_in: "突发消息流",
+      i2_d: "每个目标独立设置等待窗口、批大小上限与最小间隔，把突发消息合并为单次批次交付，各目标互不阻塞。",
+      i3_t: "飞书 Adapter：回复树与签名句柄",
+      i3_d: "飞书入站为每条消息签发防伪 ReplyHandle，供 OpenCode / Codex 按回复树隔离并续接会话；出站 feishu-app 凭句柄精准回复原话题。",
+      i4_t: "四通道统一入站",
+      i4_d: "HTTP、Unix Socket IPC（600 权限）、CLI 与 MCP 共用同一套身份认证、幂等去重与路由语义，发完即走。",
       i5_t: "不需要公网 IP，飞书直连内网",
       i5_d: "飞书入站走长连接，内网机器运行 notifs bridge 反向连回中心。你在外用手机飞书回复，家里电脑上的 OpenCode / Codex 自动接手。",
-      i6_t: "Agent 自己改连线，干完再拆",
-      i6_d: "给主 Agent 赋予管理权限后，它能在运行时通过 MCP 工具临时拉起子 Agent、接好订阅链路、干完再拆线，无需重启中心。",
+      i6_t: "按权限分配：最小可见 + 全局管理",
+      i6_d: "低权限身份只看到自己的队列和相关订阅，自动隐藏凭据与他人条件；高权限身份可通过 CLI / MCP 动态编排整张拓扑。",
       sim_title: "交互式拓扑模拟器",
       sim_sub: "切换 6 种真实可落地的协作拓扑，实时观察消息路由、攒批、挂起放行与动态改线，并直接导出蓝图 JSON。",
       sim_pause: "暂停",
@@ -687,28 +780,28 @@
       nav_start: "Quickstart",
       hero_title: "Fire-and-Forget Messages.<br>Endless Topologies.",
       hero_sub: "Stop writing one-off glue code between scripts, AI agents, and chat apps. <code>notifs</code> treats <strong>humans (Feishu / WeCom / Bark)</strong>, <strong>scripts</strong>, and <strong>AI agents (OpenCode / Codex)</strong> as equal peers wired by Identity + Endpoint + Subscription.",
-      hero_cta_sim: "Try Live Topology Simulator",
-      hero_cta_start: "30s Quickstart",
+      hero_cta_sim: "Try It Live",
+      hero_cta_start: "Get Started",
       hero_diag_tag: "One-Way · Async Bus",
       btn_copy: "Copy",
       ideas_kicker: "WHY NOTIFS",
       ideas_title: "Six primitives to wire any collaboration graph",
       ideas_sub: "No hardcoded team roles, workflow engine, or session locks—just simple publish and subscribe rules.",
-      i1_t: "Publish once, never block",
-      i1_d: "Humans, scripts, and agents all call send({ type, content }) and finish their turn immediately without waiting.",
+      i1_t: "Humans, Scripts & Agents as Peers",
+      i1_d: "No built-in roles, workflows, or session locks. Every participant shares one Identity + Endpoint + Subscription model.",
       i2_off: "Direct",
-      i2_on: "5s Batch",
-      i2_t: "Fold 50 noisy alerts into 1 wakeup",
-      i2_in: "50 concurrent logs",
-      i2_d: "Each target sets its own batch window and pacing interval. Burst events merge into a single context injection so agents don't burn tokens.",
-      i3_t: "Route by JSON field values",
-      i3_d: "Subscriptions inspect nested payload fields. Coder and Reviewer bounce revisions until approved == true, then notify you automatically.",
-      i4_t: "Hold by day, flush at night",
-      i4_d: "Pause heavy endpoints during work hours so events buffer safely in SQLite; run endpoint resume at night to process everything in one sweep.",
+      i2_on: "Batched",
+      i2_t: "Per-Target Batching & Pacing",
+      i2_in: "Burst Messages",
+      i2_d: "Configure max_wait_ms, max_messages, and min_interval_ms independently per endpoint to merge bursts without blocking other targets.",
+      i3_t: "Feishu Adapter: Reply Trees & Handles",
+      i3_d: "Feishu inbound signs a tamper-proof ReplyHandle so OpenCode/Codex isolates sessions per reply tree, and feishu-app replies to the exact origin thread.",
+      i4_t: "4-Channel Unified Inbound",
+      i4_d: "HTTP API, Unix Socket IPC (0600), CLI, and MCP share one auth token, Idempotency-Key deduplication, and router.",
       i5_t: "No public IP needed behind NAT",
       i5_d: "Feishu uses long-connection inbound while home/office machines run notifs bridge over reverse WebSocket. Reply in Feishu to drive local OpenCode.",
-      i6_t: "Agents rewire subscriptions live",
-      i6_d: "Grant --manager to a coordinator agent so it can wire sub-agents via MCP set_subscription on demand, then tear down links when done.",
+      i6_t: "Scoped Permissions & Live Control",
+      i6_d: "Standard identities only see their own endpoints and relevant subscriptions; --manager identities orchestrate the whole topology.",
       sim_title: "Interactive Topology Simulator",
       sim_sub: "Switch across 6 real-world topologies to watch live message routing, batching, held/resume flushing, and runtime MCP rewiring.",
       sim_pause: "Pause",
@@ -1474,19 +1567,19 @@ notifs bridge \\
     document.getElementById("batchOnBtn").className = "rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900";
     document.getElementById("batchBar").style.width = "100%";
     document.getElementById("batchBar").className = "h-full rounded-full bg-amber-500 transition-all duration-300";
-    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "50 次 Agent 唤醒" : "50 Agent Wakeups";
+    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "逐条即时投递" : "Per-Message Push";
     document.getElementById("batchWakeLabel").className = "font-mono font-bold text-amber-600";
-    document.getElementById("batchSaveText").textContent = "50× context cost";
+    document.getElementById("batchSaveText").textContent = "max_wait_ms: 0";
     document.getElementById("batchSaveText").className = "font-semibold text-amber-700";
   });
   document.getElementById("batchOnBtn").addEventListener("click", () => {
     document.getElementById("batchOnBtn").className = "rounded bg-blue-600 px-1.5 py-0.5 text-white";
     document.getElementById("batchOffBtn").className = "rounded px-1.5 py-0.5 text-zinc-500 hover:text-zinc-900";
-    document.getElementById("batchBar").style.width = "4%";
+    document.getElementById("batchBar").style.width = "14%";
     document.getElementById("batchBar").className = "h-full rounded-full bg-blue-600 transition-all duration-300";
-    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "1 次 Agent 唤醒" : "1 Agent Wakeup";
+    document.getElementById("batchWakeLabel").textContent = lang === "zh" ? "合并为 1 个批次" : "Merged 1 Batch";
     document.getElementById("batchWakeLabel").className = "font-mono font-bold text-blue-600";
-    document.getElementById("batchSaveText").textContent = "-98% Token";
+    document.getElementById("batchSaveText").textContent = "min_interval_ms";
     document.getElementById("batchSaveText").className = "font-semibold text-emerald-700";
   });
 
